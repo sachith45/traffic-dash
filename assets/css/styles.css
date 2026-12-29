@@ -263,6 +263,56 @@ h2 {
   pointer-events: none;
 }
 
+.score-debug,
+.distance-debug {
+  position: absolute;
+  top: 4.75rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: 0.375rem;
+  background: rgba(17, 24, 39, 0.84);
+  color: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.score-debug {
+  left: 0.75rem;
+}
+
+.distance-debug {
+  right: 0.75rem;
+}
+
+.distance-progress {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 2.75rem;
+  left: 0.75rem;
+  width: calc(100% - 1.5rem);
+  height: 0.45rem;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(17, 24, 39, 0.55);
+  pointer-events: none;
+}
+
+.distance-progress::-webkit-progress-bar {
+  background: rgba(17, 24, 39, 0.55);
+}
+
+.distance-progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: #22c55e;
+}
+
+.distance-progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: #22c55e;
+}
+
 .control-hint {
   position: absolute;
   right: 0.75rem;

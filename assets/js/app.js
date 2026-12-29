@@ -2,12 +2,18 @@ const canvas = document.querySelector("#traffic-chart");
 const fpsOutput = document.querySelector("#fps-debug");
 const speedOutput = document.querySelector("#speed-debug");
 const collisionOutput = document.querySelector("#collision-debug");
+const scoreOutput = document.querySelector("#score-debug");
+const distanceOutput = document.querySelector("#distance-debug");
+const distanceProgress = document.querySelector("#distance-progress");
 
 if (
   canvas instanceof HTMLCanvasElement &&
   fpsOutput instanceof HTMLOutputElement &&
   speedOutput instanceof HTMLOutputElement &&
-  collisionOutput instanceof HTMLOutputElement
+  collisionOutput instanceof HTMLOutputElement &&
+  scoreOutput instanceof HTMLOutputElement &&
+  distanceOutput instanceof HTMLOutputElement &&
+  distanceProgress instanceof HTMLProgressElement
 ) {
   const context = canvas.getContext("2d");
 
@@ -25,6 +31,10 @@ if (
     let hasInitializedTravel = false;
     let lanePointer = 0;
     let debugMode = false;
+    let invulnerability = 0;
+    let distanceMeters = 0;
+    let lastMeterFloor = 0;
+    let score = 0;
     const pressedKeys = new Set();
     const controlKeys = new Set([
       "ArrowLeft",
@@ -284,9 +294,20 @@ if (
     const spawnY = -80;
     const minimumSpacing = 150;
 
-    const updateTraffic = (deltaTime) => {
+    const updateTraffic = (deltaTime, carY, currentLane) => {
       for (let index = traffic.length - 1; index >= 0; index -= 1) {
-        traffic[index].y += traffic[index].speed * deltaTime;
+        const vehicle = traffic[index];
+        const previousY = vehicle.y;
+        vehicle.y += vehicle.speed * deltaTime;
+        if (
+          !vehicle.passed &&
+          vehicle.lane === currentLane &&
+          previousY <= carY + 56 &&
+          vehicle.y > carY + 56
+        ) {
+          vehicle.passed = true;
+          score += 50;
+        }
         if (traffic[index].y > cssHeight + 150) {
           traffic.splice(index, 1);
         }
@@ -323,6 +344,7 @@ if (
         lane: dueConfig.lane,
         y: spawnY,
         speed: dueConfig.speed,
+        passed: false,
       });
       dueConfig.nextSpawnAt = elapsedTime + dueConfig.interval;
     };
@@ -558,7 +580,7 @@ if (
         hasInitializedTravel = true;
       }
       const carY =
-        (roadTravelPosition % carTravelDistance) - 80;
+        cssHeight * 0.68;
       const tilt = (steeringVelocity / 180) * 0.12;
       const collisionResult = checkCollisions(
         carY,
@@ -570,7 +592,12 @@ if (
       context.save();
       context.translate(carCenterX, carY);
       context.rotate(tilt);
+      context.globalAlpha =
+        invulnerability > 0 && Math.floor(invulnerability * 8) % 2 === 0
+          ? 0.25
+          : 1;
       context.drawImage(carSprites.sedan, -32, -56, 64, 112);
+      context.globalAlpha = 1;
       context.restore();
 
       traffic.forEach((vehicle) => {
@@ -605,19 +632,37 @@ if (
       }
       const collisionText = `HITBOX: ${debugMode ? "ON" : "OFF"} COLLISION: ${
         collisionResult.collisions.length > 0 ? "YES" : "NO"
-      }`;
+      } INVULN: ${invulnerability.toFixed(1)}s`;
       collisionOutput.value = collisionText;
       collisionOutput.textContent = collisionText;
+      if (collisionResult.collisions.length > 0 && invulnerability <= 0) {
+        invulnerability = 1.5;
+      }
     };
 
     const loop = (currentTime) => {
       const deltaTime = Math.min((currentTime - previousTime) / 1000, 0.1);
       previousTime = currentTime;
       elapsedTime += deltaTime;
+      invulnerability = Math.max(0, invulnerability - deltaTime);
       updateControls(deltaTime);
       carCenterX += steeringVelocity * deltaTime;
       roadTravelPosition += speed * deltaTime;
-      updateTraffic(deltaTime);
+      const roadWidth = Math.min(cssWidth * 0.62, 520);
+      const roadLeft = (cssWidth - roadWidth) / 2;
+      const laneWidth = roadWidth / 4;
+      const currentLane = Math.max(
+        0,
+        Math.min(3, Math.floor((carCenterX - roadLeft) / laneWidth)),
+      );
+      const carY = cssHeight * 0.68;
+      updateTraffic(deltaTime, carY, currentLane);
+      distanceMeters += speed * deltaTime * 0.1;
+      const wholeMeters = Math.floor(distanceMeters);
+      if (wholeMeters > lastMeterFloor) {
+        score += wholeMeters - lastMeterFloor;
+        lastMeterFloor = wholeMeters;
+      }
       fpsElapsed += deltaTime;
       fpsFrames += 1;
 
@@ -632,6 +677,13 @@ if (
       const speedText = `SPEED: ${Math.round(speed)}`;
       speedOutput.value = speedText;
       speedOutput.textContent = speedText;
+      const scoreText = `SCORE: ${score}`;
+      scoreOutput.value = scoreText;
+      scoreOutput.textContent = scoreText;
+      const distanceText = `DISTANCE: ${Math.floor(distanceMeters)}m`;
+      distanceOutput.value = distanceText;
+      distanceOutput.textContent = distanceText;
+      distanceProgress.value = distanceMeters % 1000;
       drawRoad();
       requestAnimationFrame(loop);
     };
