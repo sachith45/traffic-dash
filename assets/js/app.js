@@ -7,6 +7,10 @@ const distanceOutput = document.querySelector("#distance-debug");
 const distanceProgress = document.querySelector("#distance-progress");
 const mainMenu = document.querySelector("#main-menu");
 const levelCards = Array.from(document.querySelectorAll(".level-card"));
+const pauseMenu = document.querySelector("#pause-menu");
+const pauseButtons = Array.from(
+  document.querySelectorAll("[data-pause-action]"),
+);
 
 if (
   canvas instanceof HTMLCanvasElement &&
@@ -17,7 +21,9 @@ if (
   distanceOutput instanceof HTMLOutputElement &&
   distanceProgress instanceof HTMLProgressElement &&
   mainMenu instanceof HTMLElement &&
-  levelCards.length === 4
+  levelCards.length === 4 &&
+  pauseMenu instanceof HTMLElement &&
+  pauseButtons.length === 3
 ) {
   const context = canvas.getContext("2d");
 
@@ -41,6 +47,8 @@ if (
     let lastMeterFloor = 0;
     let score = 0;
     let gameState = "MENU";
+    let pauseState = "RUNNING";
+    let selectedPauseAction = 0;
     let currentLevel = 1;
     let selectedLevel = 1;
     let unlockedLevel = 1;
@@ -362,11 +370,31 @@ if (
 
     const showMenu = () => {
       gameState = "MENU";
+      pauseState = "RUNNING";
+      pauseMenu.classList.add("hidden");
       mainMenu.classList.remove("hidden");
       mainMenu.setAttribute("aria-hidden", "false");
       selectedLevel = Math.min(currentLevel, unlockedLevel);
       updateLevelCards();
       levelCards[selectedLevel - 1].focus();
+    };
+
+    const showPauseMenu = () => {
+      if (gameState !== "PLAYING") {
+        return;
+      }
+      pauseState = "PAUSED";
+      selectedPauseAction = 0;
+      pauseMenu.classList.remove("hidden");
+      pauseMenu.setAttribute("aria-hidden", "false");
+      pauseButtons[0].focus();
+    };
+
+    const hidePauseMenu = () => {
+      pauseState = "RUNNING";
+      pauseMenu.classList.add("hidden");
+      pauseMenu.setAttribute("aria-hidden", "true");
+      canvas.focus();
     };
 
     const applyLevelConfig = () => {
@@ -393,6 +421,7 @@ if (
       lastMeterFloor = 0;
       score = 0;
       gameState = "PLAYING";
+      pauseState = "RUNNING";
       traffic.length = 0;
       pressedKeys.clear();
       laneConfigs.forEach((config) => {
@@ -757,7 +786,8 @@ if (
       if (
         collisionResult.collisions.length > 0 &&
         invulnerability <= 0 &&
-        gameState === "PLAYING"
+        gameState === "PLAYING" &&
+        pauseState === "RUNNING"
       ) {
         if (!hasUsedInvulnerability) {
           hasUsedInvulnerability = true;
@@ -813,9 +843,9 @@ if (
     const loop = (currentTime) => {
       const deltaTime = Math.min((currentTime - previousTime) / 1000, 0.1);
       previousTime = currentTime;
-      elapsedTime += deltaTime;
-      invulnerability = Math.max(0, invulnerability - deltaTime);
-      if (gameState === "PLAYING") {
+      if (gameState === "PLAYING" && pauseState === "RUNNING") {
+        elapsedTime += deltaTime;
+        invulnerability = Math.max(0, invulnerability - deltaTime);
         updateControls(deltaTime);
         carCenterX += steeringVelocity * deltaTime;
         roadTravelPosition += speed * deltaTime;
@@ -828,7 +858,7 @@ if (
         Math.min(3, Math.floor((carCenterX - roadLeft) / laneWidth)),
       );
       const carY = cssHeight * 0.68;
-      if (gameState === "PLAYING") {
+      if (gameState === "PLAYING" && pauseState === "RUNNING") {
         updateTraffic(deltaTime, carY, currentLane);
         distanceMeters = Math.min(
           finishLineDistance,
@@ -861,7 +891,11 @@ if (
       distanceOutput.value = distanceText;
       distanceOutput.textContent = distanceText;
       distanceProgress.value = Math.min(finishLineDistance, distanceMeters);
-      if (distanceMeters >= finishLineDistance && gameState === "PLAYING") {
+      if (
+        distanceMeters >= finishLineDistance &&
+        gameState === "PLAYING" &&
+        pauseState === "RUNNING"
+      ) {
         gameState = "LEVEL_COMPLETE";
         unlockedLevel = Math.max(unlockedLevel, Math.min(4, currentLevel + 1));
         saveUnlockedLevel();
@@ -873,6 +907,34 @@ if (
 
     const resizeObserver = new ResizeObserver(resizeCanvas);
     window.addEventListener("keydown", (event) => {
+      if (pauseState === "PAUSED") {
+        if (event.code === "ArrowDown" || event.code === "ArrowRight") {
+          event.preventDefault();
+          selectedPauseAction =
+            (selectedPauseAction + 1) % pauseButtons.length;
+          pauseButtons[selectedPauseAction].focus();
+          return;
+        }
+        if (event.code === "ArrowUp" || event.code === "ArrowLeft") {
+          event.preventDefault();
+          selectedPauseAction =
+            (selectedPauseAction - 1 + pauseButtons.length) %
+            pauseButtons.length;
+          pauseButtons[selectedPauseAction].focus();
+          return;
+        }
+        if (event.code === "Enter" && !event.repeat) {
+          event.preventDefault();
+          pauseButtons[selectedPauseAction].click();
+          return;
+        }
+        if (event.code === "Escape" && !event.repeat) {
+          event.preventDefault();
+          hidePauseMenu();
+          return;
+        }
+      }
+
       if (gameState === "MENU") {
         if (event.code === "ArrowRight" || event.code === "ArrowDown") {
           event.preventDefault();
@@ -904,7 +966,11 @@ if (
         gameState !== "MENU"
       ) {
         event.preventDefault();
-        showMenu();
+        if (event.code === "Escape" && gameState === "PLAYING") {
+          showPauseMenu();
+        } else {
+          showMenu();
+        }
         return;
       }
       if (event.code === "KeyH" && !event.repeat) {
@@ -930,7 +996,28 @@ if (
         pressedKeys.delete(event.code);
       }
     });
-    window.addEventListener("blur", () => pressedKeys.clear());
+    window.addEventListener("blur", () => {
+      pressedKeys.clear();
+      if (gameState === "PLAYING" && pauseState === "RUNNING") {
+        showPauseMenu();
+      }
+    });
+    pauseButtons.forEach((button, index) => {
+      button.addEventListener("focus", () => {
+        selectedPauseAction = index;
+      });
+      button.addEventListener("click", () => {
+        const action = button.dataset.pauseAction;
+        if (action === "resume") {
+          hidePauseMenu();
+        } else if (action === "restart") {
+          resetLevel();
+          hidePauseMenu();
+        } else if (action === "quit") {
+          showMenu();
+        }
+      });
+    });
     levelCards.forEach((card, index) => {
       card.addEventListener("mouseenter", () => {
         selectedLevel = index + 1;

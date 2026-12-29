@@ -249,6 +249,57 @@ h2 {
   pointer-events: none;
 }
 
+.pause-menu {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: rgba(17, 24, 39, 0.88);
+  color: #ffffff;
+  opacity: 1;
+  transition: opacity 150ms ease;
+}
+
+.pause-menu.hidden {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pause-content {
+  width: min(100%, 20rem);
+  text-align: center;
+  animation: menu-rise 220ms ease-out both;
+}
+
+.pause-content h2 {
+  margin-bottom: 1.25rem;
+  font-size: 2rem;
+}
+
+.pause-actions {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.pause-actions button {
+  padding: 0.75rem 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 0.6rem;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pause-actions button:hover,
+.pause-actions button:focus-visible {
+  border-color: #a5b4fc;
+  background: rgba(91, 91, 214, 0.45);
+  outline: none;
+}
+
 .menu-content {
   width: min(100%, 46rem);
   text-align: center;
