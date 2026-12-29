@@ -3,6 +3,8 @@ const fpsOutput = document.querySelector("#fps-debug");
 const speedOutput = document.querySelector("#speed-debug");
 const collisionOutput = document.querySelector("#collision-debug");
 const timerOutput = document.querySelector("#timer-debug");
+const roadWarningOutput = document.querySelector("#road-warning");
+const obstacleWarningOutput = document.querySelector("#obstacle-warning");
 const scoreOutput = document.querySelector("#score-debug");
 const distanceOutput = document.querySelector("#distance-debug");
 const distanceProgress = document.querySelector("#distance-progress");
@@ -20,6 +22,8 @@ if (
   speedOutput instanceof HTMLOutputElement &&
   collisionOutput instanceof HTMLOutputElement &&
   timerOutput instanceof HTMLOutputElement &&
+  roadWarningOutput instanceof HTMLOutputElement &&
+  obstacleWarningOutput instanceof HTMLOutputElement &&
   scoreOutput instanceof HTMLOutputElement &&
   distanceOutput instanceof HTMLOutputElement &&
   distanceProgress instanceof HTMLProgressElement &&
@@ -325,6 +329,65 @@ if (
       van: createVehicleSprite("van"),
       truck: createVehicleSprite("truck"),
     };
+    const createObstacleSprite = (type) => {
+      const sprite = document.createElement("canvas");
+      sprite.width = 96;
+      sprite.height = type === "barrier" ? 40 : 70;
+      const obstacleContext = sprite.getContext("2d");
+      if (!obstacleContext) {
+        return sprite;
+      }
+
+      obstacleContext.fillStyle = "rgba(0, 0, 0, 0.28)";
+      obstacleContext.beginPath();
+      obstacleContext.ellipse(48, sprite.height / 2, 45, sprite.height / 2 - 2, 0, 0, Math.PI * 2);
+      obstacleContext.fill();
+
+      if (type === "barrier") {
+        obstacleContext.fillStyle = "#f97316";
+        obstacleContext.fillRect(2, 8, 92, 24);
+        obstacleContext.fillStyle = "#ffffff";
+        for (let x = 4; x < 90; x += 18) {
+          obstacleContext.save();
+          obstacleContext.translate(x, 8);
+          obstacleContext.rotate(-0.55);
+          obstacleContext.fillRect(0, 0, 8, 28);
+          obstacleContext.restore();
+        }
+        obstacleContext.fillStyle = "#111827";
+        obstacleContext.fillRect(0, 6, 96, 4);
+        obstacleContext.fillRect(0, 30, 96, 4);
+      } else {
+        const coneColor = type === "drifting" ? "#38bdf8" : "#f97316";
+        for (let cone = 0; cone < 3; cone += 1) {
+          const x = 20 + cone * 28;
+          obstacleContext.fillStyle = "#ffffff";
+          obstacleContext.fillRect(x - 8, 58, 16, 5);
+          obstacleContext.fillStyle = coneColor;
+          obstacleContext.beginPath();
+          obstacleContext.moveTo(x, 15);
+          obstacleContext.lineTo(x - 9, 58);
+          obstacleContext.lineTo(x + 9, 58);
+          obstacleContext.closePath();
+          obstacleContext.fill();
+          obstacleContext.fillStyle = "#ffffff";
+          obstacleContext.fillRect(x - 5, 38, 10, 5);
+        }
+        if (type === "drifting") {
+          obstacleContext.fillStyle = "#facc15";
+          obstacleContext.fillRect(10, 5, 76, 4);
+          obstacleContext.fillRect(10, 5, 4, 12);
+          obstacleContext.fillRect(82, 5, 4, 12);
+        }
+      }
+      return sprite;
+    };
+
+    const obstacleSprites = {
+      barrier: createObstacleSprite("barrier"),
+      cone: createObstacleSprite("cone"),
+      drifting: createObstacleSprite("drifting"),
+    };
     const getAlphaMask = (sprite) => {
       const spriteContext = sprite.getContext("2d");
       if (!spriteContext) {
@@ -337,6 +400,11 @@ if (
       sedan: getAlphaMask(carSprites.sedan),
       van: getAlphaMask(carSprites.van),
       truck: getAlphaMask(carSprites.truck),
+    };
+    const obstacleMasks = {
+      barrier: getAlphaMask(obstacleSprites.barrier),
+      cone: getAlphaMask(obstacleSprites.cone),
+      drifting: getAlphaMask(obstacleSprites.drifting),
     };
     const laneConfigs = [
       { lane: 0, interval: 3.8, type: "taxi", speed: 52, nextSpawnAt: 3.8 },
@@ -355,8 +423,37 @@ if (
     const baseIntervals = [3.8, 4.4, 5.0, 5.6];
     const baseSpeeds = [52, 46, 58, 42];
     const traffic = [];
+    const obstacles = [];
+    let obstaclePointer = 0;
+    let obstacleNextAt = 9;
     const spawnY = -80;
     const minimumSpacing = 150;
+
+    const updateObstacles = (deltaTime) => {
+      for (let index = obstacles.length - 1; index >= 0; index -= 1) {
+        const obstacle = obstacles[index];
+        obstacle.y += obstacle.speed * deltaTime;
+        if (obstacle.y > cssHeight + 120) {
+          obstacles.splice(index, 1);
+        }
+      }
+      if (elapsedTime < obstacleNextAt) {
+        return;
+      }
+      const obstacleTypes = ["barrier", "cone", "drifting"];
+      const type = obstacleTypes[obstaclePointer % obstacleTypes.length];
+      const lane = obstaclePointer % 4;
+      obstaclePointer += 1;
+      obstacles.push({
+        type,
+        sprite: obstacleSprites[type],
+        lane,
+        y: spawnY,
+        speed: type === "barrier" ? 46 : 42,
+        driftStart: elapsedTime,
+      });
+      obstacleNextAt = elapsedTime + 11;
+    };
     let finishLineDistance = 1000;
 
     const updateLevelCards = () => {
@@ -478,6 +575,9 @@ if (
       gameState = "PLAYING";
       pauseState = "RUNNING";
       traffic.length = 0;
+      obstacles.length = 0;
+      obstaclePointer = 0;
+      obstacleNextAt = 9;
       pressedKeys.clear();
       laneConfigs.forEach((config) => {
         config.nextSpawnAt = config.interval;
@@ -610,9 +710,11 @@ if (
     };
 
     const roadWidthAt = (distance) => {
-      const target =
-        cssWidth * 0.62 + Math.sin(distance * 0.0013 + 0.8) * cssWidth * 0.07;
-      return Math.max(180, Math.min(cssWidth * 0.9, 520, target));
+      const target = 315 + Math.sin(distance * 0.0013 + 0.8) * 45;
+      const availableWidth = Math.max(180, cssWidth - 40);
+      const minimumWidth = Math.min(270, availableWidth);
+      const maximumWidth = Math.min(360, availableWidth);
+      return Math.max(minimumWidth, Math.min(maximumWidth, target));
     };
 
     const roadGeometryAt = (distance) => {
@@ -678,11 +780,11 @@ if (
       a.top < b.bottom &&
       a.bottom > b.top;
 
-    const alphaAt = (mask, x, y) => {
-      if (!mask || x < 0 || y < 0 || x >= 64 || y >= 112) {
+    const alphaAt = (mask, x, y, width, height) => {
+      if (!mask || x < 0 || y < 0 || x >= width || y >= height) {
         return 0;
       }
-      return mask[(y * 64 + x) * 4 + 3];
+      return mask[(y * width + x) * 4 + 3];
     };
 
     const pixelMaskOverlap = (
@@ -694,6 +796,8 @@ if (
       trafficX,
       trafficY,
       trafficMask,
+      trafficWidth,
+      trafficHeight,
       collectPoints,
     ) => {
       const overlapPoints = [];
@@ -710,12 +814,18 @@ if (
           const dy = y - carY;
           const carLocalX = Math.floor(dx * cos - dy * sin + 32);
           const carLocalY = Math.floor(dx * sin + dy * cos + 56);
-          const trafficLocalX = Math.floor(x - trafficX + 32);
-          const trafficLocalY = Math.floor(y - trafficY + 56);
+          const trafficLocalX = Math.floor(x - trafficX + trafficWidth / 2);
+          const trafficLocalY = Math.floor(y - trafficY + trafficHeight / 2);
 
           if (
-            alphaAt(alphaMasks.sedan, carLocalX, carLocalY) >= 80 &&
-            alphaAt(trafficMask, trafficLocalX, trafficLocalY) >= 80
+            alphaAt(alphaMasks.sedan, carLocalX, carLocalY, 64, 112) >= 80 &&
+            alphaAt(
+              trafficMask,
+              trafficLocalX,
+              trafficLocalY,
+              trafficWidth,
+              trafficHeight,
+            ) >= 80
           ) {
             if (collectPoints) {
               overlapPoints.push({ x, y });
@@ -731,6 +841,37 @@ if (
       const carBox = getRotatedBounds(carCenterX, carY, tilt);
       const collisions = [];
       const overlapPoints = [];
+
+      const addCollision = (target, targetMask, targetWidth, targetHeight) => {
+        const targetBox = {
+          left: target.x - targetWidth / 2,
+          right: target.x + targetWidth / 2,
+          top: target.y - targetHeight / 2,
+          bottom: target.y + targetHeight / 2,
+        };
+        if (!boxesOverlap(carBox, targetBox)) {
+          return;
+        }
+        const points = pixelMaskOverlap(
+          carBox,
+          targetBox,
+          carCenterX,
+          carY,
+          tilt,
+          target.x,
+          target.y,
+          targetMask,
+          targetWidth,
+          targetHeight,
+          debugMode,
+        );
+        if (debugMode && points.length > 0) {
+          overlapPoints.push(...points);
+        }
+        if (debugMode ? points.length > 0 : points === true) {
+          collisions.push(target);
+        }
+      };
 
       traffic.forEach((vehicle) => {
         const trafficDistance =
@@ -757,6 +898,8 @@ if (
           trafficX,
           vehicle.y,
           alphaMasks[vehicle.type],
+          64,
+          112,
           debugMode,
         );
         if (debugMode && points.length > 0) {
@@ -765,6 +908,32 @@ if (
         if (debugMode ? points.length > 0 : points === true) {
           collisions.push(vehicle);
         }
+      });
+      obstacles.forEach((obstacle) => {
+        const obstacleDistance =
+          distanceMeters + (cssHeight * 0.68 - obstacle.y) * 0.35;
+        const obstacleGeometry = roadGeometryAt(obstacleDistance);
+        const laneCenter =
+          obstacleGeometry.left +
+          obstacleGeometry.width * (obstacle.lane + 0.5) / 4;
+        const drift =
+          obstacle.type === "drifting"
+            ? Math.sin((elapsedTime - obstacle.driftStart) * 1.5) *
+              obstacleGeometry.width *
+              0.16
+            : 0;
+        const obstacleWidth = 96;
+        const obstacleHeight = obstacle.type === "barrier" ? 40 : 70;
+        addCollision(
+          {
+            x: laneCenter + drift,
+            y: obstacle.y,
+            obstacle,
+          },
+          obstacleMasks[obstacle.type],
+          obstacleWidth,
+          obstacleHeight,
+        );
       });
       return { carBox, collisions, overlapPoints };
     };
@@ -920,6 +1089,46 @@ if (
           112,
         );
       });
+      obstacles.forEach((obstacle) => {
+        const obstacleDistance =
+          distanceMeters + (carY - obstacle.y) * 0.35;
+        const obstacleGeometry = roadGeometryAt(obstacleDistance);
+        const laneCenter =
+          obstacleGeometry.left +
+          obstacleGeometry.width * (obstacle.lane + 0.5) / 4;
+        const drift =
+          obstacle.type === "drifting"
+            ? Math.sin((elapsedTime - obstacle.driftStart) * 1.5) *
+              obstacleGeometry.width *
+              0.16
+            : 0;
+        const obstacleWidth = 96;
+        const obstacleHeight = obstacle.type === "barrier" ? 40 : 70;
+        context.drawImage(
+          obstacle.sprite,
+          laneCenter + drift - obstacleWidth / 2,
+          obstacle.y - obstacleHeight / 2,
+          obstacleWidth,
+          obstacleHeight,
+        );
+      });
+
+      const upcomingObstacle = obstacles.find(
+        (obstacle) => obstacle.y > -40 && obstacle.y < 220,
+      );
+      if (upcomingObstacle && Math.floor(elapsedTime * 6) % 2 === 0) {
+        context.fillStyle = "#f59e0b";
+        context.fillRect(0, 0, 18, cssHeight);
+        context.fillRect(cssWidth - 18, 0, 18, cssHeight);
+        obstacleWarningOutput.value = `WARNING: ${upcomingObstacle.type.toUpperCase()}`;
+        obstacleWarningOutput.textContent =
+          `WARNING: ${upcomingObstacle.type.toUpperCase()}`;
+        obstacleWarningOutput.classList.add("warning");
+      } else {
+        obstacleWarningOutput.value = "OBSTACLE CLEAR";
+        obstacleWarningOutput.textContent = "OBSTACLE CLEAR";
+        obstacleWarningOutput.classList.remove("warning");
+      }
 
       if (debugMode) {
         context.strokeStyle = "#facc15";
@@ -940,12 +1149,35 @@ if (
           context.strokeStyle = "#ff3b30";
           context.strokeRect(trafficX - 32, vehicle.y - 56, 64, 112);
         });
+        obstacles.forEach((obstacle) => {
+          const obstacleDistance =
+            distanceMeters + (carY - obstacle.y) * 0.35;
+          const obstacleGeometry = roadGeometryAt(obstacleDistance);
+          const laneCenter =
+            obstacleGeometry.left +
+            obstacleGeometry.width * (obstacle.lane + 0.5) / 4;
+          const drift =
+            obstacle.type === "drifting"
+              ? Math.sin((elapsedTime - obstacle.driftStart) * 1.5) *
+                obstacleGeometry.width *
+                0.16
+              : 0;
+          const obstacleWidth = 96;
+          const obstacleHeight = obstacle.type === "barrier" ? 40 : 70;
+          context.strokeStyle = "#f97316";
+          context.strokeRect(
+            laneCenter + drift - obstacleWidth / 2,
+            obstacle.y - obstacleHeight / 2,
+            obstacleWidth,
+            obstacleHeight,
+          );
+        });
         context.fillStyle = "#22d3ee";
         collisionResult.overlapPoints.forEach((point) => {
           context.fillRect(point.x, point.y, 2, 2);
         });
       }
-      const collisionText = `HITBOX: ${debugMode ? "ON" : "OFF"} COLLISION: ${
+      const collisionText = `HITBOX: ${debugMode ? "ON" : "OFF"} PIXEL: ON COLLISION: ${
         collisionResult.collisions.length > 0 ? "YES" : "NO"
       } INVULN: ${invulnerability > 0 ? "ON" : "OFF"}`;
       collisionOutput.value = collisionText;
@@ -1060,6 +1292,7 @@ if (
       const carY = cssHeight * 0.68;
       if (gameState === "PLAYING" && pauseState === "RUNNING") {
         updateTraffic(deltaTime, carY, currentLane);
+        updateObstacles(deltaTime);
         distanceMeters = Math.min(
           finishLineDistance,
           distanceMeters + speed * deltaTime * 0.1,
@@ -1095,6 +1328,19 @@ if (
       timerOutput.value = timerText;
       timerOutput.textContent = timerText;
       timerOutput.classList.toggle("low-time", levelTimeRemaining <= 10);
+      const currentRoadWidth = roadWidthAt(distanceMeters);
+      let roadWarningText = "ROAD WIDTH OK";
+      if (currentRoadWidth <= 285) {
+        roadWarningText = "WARNING: NARROW ROAD";
+      } else if (currentRoadWidth >= 345) {
+        roadWarningText = "WARNING: WIDE ROAD";
+      }
+      roadWarningOutput.value = roadWarningText;
+      roadWarningOutput.textContent = roadWarningText;
+      roadWarningOutput.classList.toggle(
+        "warning",
+        roadWarningText !== "ROAD WIDTH OK",
+      );
       if (levelTimeRemaining <= 0 && gameState === "PLAYING") {
         gameState = "GAME_OVER";
       }

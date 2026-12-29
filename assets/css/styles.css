@@ -471,6 +471,44 @@ h2 {
   animation: low-time-pulse 500ms ease-in-out infinite alternate;
 }
 
+.road-warning {
+  position: absolute;
+  top: 4.75rem;
+  right: 0.75rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: 0.375rem;
+  background: rgba(17, 24, 39, 0.84);
+  color: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.road-warning.warning {
+  background: #b45309;
+  animation: low-time-pulse 600ms ease-in-out infinite alternate;
+}
+
+.obstacle-warning {
+  position: absolute;
+  top: 6.75rem;
+  right: 0.75rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: 0.375rem;
+  background: rgba(17, 24, 39, 0.84);
+  color: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.obstacle-warning.warning {
+  background: #d97706;
+  animation: low-time-pulse 320ms ease-in-out infinite alternate;
+}
+
 @keyframes low-time-pulse {
   from {
     opacity: 0.65;
