@@ -2,6 +2,7 @@ const canvas = document.querySelector("#traffic-chart");
 const fpsOutput = document.querySelector("#fps-debug");
 const speedOutput = document.querySelector("#speed-debug");
 const collisionOutput = document.querySelector("#collision-debug");
+const timerOutput = document.querySelector("#timer-debug");
 const scoreOutput = document.querySelector("#score-debug");
 const distanceOutput = document.querySelector("#distance-debug");
 const distanceProgress = document.querySelector("#distance-progress");
@@ -17,6 +18,7 @@ if (
   fpsOutput instanceof HTMLOutputElement &&
   speedOutput instanceof HTMLOutputElement &&
   collisionOutput instanceof HTMLOutputElement &&
+  timerOutput instanceof HTMLOutputElement &&
   scoreOutput instanceof HTMLOutputElement &&
   distanceOutput instanceof HTMLOutputElement &&
   distanceProgress instanceof HTMLProgressElement &&
@@ -47,6 +49,8 @@ if (
     let lastMeterFloor = 0;
     let score = 0;
     let gameState = "MENU";
+    let levelTimeRemaining = 45;
+    let levelPattern = "clusters";
     let pauseState = "RUNNING";
     let selectedPauseAction = 0;
     let currentLevel = 1;
@@ -320,19 +324,21 @@ if (
       truck: getAlphaMask(carSprites.truck),
     };
     const laneConfigs = [
-      { lane: 0, interval: 5.5, type: "taxi", speed: 38, nextSpawnAt: 5.5 },
-      { lane: 1, interval: 6.5, type: "van", speed: 32, nextSpawnAt: 6.5 },
-      { lane: 2, interval: 7.5, type: "sedan", speed: 44, nextSpawnAt: 7.5 },
-      { lane: 3, interval: 8.5, type: "truck", speed: 28, nextSpawnAt: 8.5 },
+      { lane: 0, interval: 3.8, type: "taxi", speed: 52, nextSpawnAt: 3.8 },
+      { lane: 1, interval: 4.4, type: "van", speed: 46, nextSpawnAt: 4.4 },
+      { lane: 2, interval: 5.0, type: "sedan", speed: 58, nextSpawnAt: 5.0 },
+      { lane: 3, interval: 5.6, type: "truck", speed: 42, nextSpawnAt: 5.6 },
     ];
+    const levelPatterns = ["clusters", "staggered", "zigzag", "clusters"];
+    const levelTimes = [45, 42, 39, 36];
     const levelConfigs = [
       { intervalScale: 1, speedScale: 1, finishDistance: 1000 },
       { intervalScale: 0.85, speedScale: 1.1, finishDistance: 1200 },
       { intervalScale: 0.72, speedScale: 1.2, finishDistance: 1400 },
       { intervalScale: 0.62, speedScale: 1.35, finishDistance: 1600 },
     ];
-    const baseIntervals = [5.5, 6.5, 7.5, 8.5];
-    const baseSpeeds = [38, 32, 44, 28];
+    const baseIntervals = [3.8, 4.4, 5.0, 5.6];
+    const baseSpeeds = [52, 46, 58, 42];
     const traffic = [];
     const spawnY = -80;
     const minimumSpacing = 150;
@@ -435,8 +441,11 @@ if (
         return;
       }
       currentLevel = level;
+      levelPattern = levelPatterns[level - 1];
+      levelTimeRemaining = levelTimes[level - 1];
       applyLevelConfig();
       resetLevel();
+      levelTimeRemaining = levelTimes[currentLevel - 1];
       gameState = "PLAYING";
       mainMenu.classList.add("hidden");
       mainMenu.setAttribute("aria-hidden", "true");
@@ -495,6 +504,37 @@ if (
         speed: dueConfig.speed,
         passed: false,
       });
+      if (levelPattern === "clusters") {
+        const clusterOffset = traffic.length % 2 === 0 ? 120 : 190;
+        traffic.push({
+          sprite: carSprites[dueConfig.type],
+          type: dueConfig.type,
+          lane: dueConfig.lane,
+          y: spawnY - clusterOffset,
+          speed: dueConfig.speed,
+          passed: false,
+        });
+      } else if (levelPattern === "staggered") {
+        const staggeredLane = (dueConfig.lane + 1) % 4;
+        traffic.push({
+          sprite: carSprites[dueConfig.type],
+          type: dueConfig.type,
+          lane: staggeredLane,
+          y: spawnY - 95,
+          speed: dueConfig.speed * 0.92,
+          passed: false,
+        });
+      } else if (levelPattern === "zigzag") {
+        const zigzagLane = (dueConfig.lane + 1) % 4;
+        traffic.push({
+          sprite: carSprites[dueConfig.type],
+          type: dueConfig.type,
+          lane: zigzagLane,
+          y: spawnY - 145,
+          speed: dueConfig.speed * 1.08,
+          passed: false,
+        });
+      }
       dueConfig.nextSpawnAt = elapsedTime + dueConfig.interval;
     };
 
@@ -936,6 +976,7 @@ if (
       if (gameState === "PLAYING" && pauseState === "RUNNING") {
         elapsedTime += deltaTime;
         invulnerability = Math.max(0, invulnerability - deltaTime);
+        levelTimeRemaining = Math.max(0, levelTimeRemaining - deltaTime);
         updateControls(deltaTime);
         carCenterX += steeringVelocity * deltaTime;
         roadTravelPosition += speed * deltaTime;
@@ -1001,6 +1042,13 @@ if (
       distanceOutput.value = distanceText;
       distanceOutput.textContent = distanceText;
       distanceProgress.value = Math.min(finishLineDistance, distanceMeters);
+      const timerText = `TIME: ${Math.ceil(levelTimeRemaining)}`;
+      timerOutput.value = timerText;
+      timerOutput.textContent = timerText;
+      timerOutput.classList.toggle("low-time", levelTimeRemaining <= 10);
+      if (levelTimeRemaining <= 0 && gameState === "PLAYING") {
+        gameState = "GAME_OVER";
+      }
       if (
         distanceMeters >= finishLineDistance &&
         gameState === "PLAYING" &&
