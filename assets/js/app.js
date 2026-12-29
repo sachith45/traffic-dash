@@ -357,6 +357,18 @@ if (
         obstacleContext.fillStyle = "#111827";
         obstacleContext.fillRect(0, 6, 96, 4);
         obstacleContext.fillRect(0, 30, 96, 4);
+      } else if (type === "rolling") {
+        obstacleContext.fillStyle = "#facc15";
+        obstacleContext.beginPath();
+        obstacleContext.arc(48, 42, 15, 0, Math.PI * 2);
+        obstacleContext.fill();
+        obstacleContext.fillStyle = "#111827";
+        obstacleContext.beginPath();
+        obstacleContext.arc(48, 42, 7, 0, Math.PI * 2);
+        obstacleContext.fill();
+        obstacleContext.fillStyle = "#ffffff";
+        obstacleContext.fillRect(47, 28, 2, 28);
+        obstacleContext.fillRect(34, 41, 28, 2);
       } else {
         const coneColor = type === "drifting" ? "#38bdf8" : "#f97316";
         for (let cone = 0; cone < 3; cone += 1) {
@@ -387,6 +399,7 @@ if (
       barrier: createObstacleSprite("barrier"),
       cone: createObstacleSprite("cone"),
       drifting: createObstacleSprite("drifting"),
+      rolling: createObstacleSprite("rolling"),
     };
     const getAlphaMask = (sprite) => {
       const spriteContext = sprite.getContext("2d");
@@ -405,6 +418,7 @@ if (
       barrier: getAlphaMask(obstacleSprites.barrier),
       cone: getAlphaMask(obstacleSprites.cone),
       drifting: getAlphaMask(obstacleSprites.drifting),
+      rolling: getAlphaMask(obstacleSprites.rolling),
     };
     const laneConfigs = [
       { lane: 0, interval: 3.8, type: "taxi", speed: 52, nextSpawnAt: 3.8 },
@@ -474,7 +488,7 @@ if (
       if (elapsedTime < obstacleNextAt) {
         return;
       }
-      const obstacleTypes = ["barrier", "cone", "drifting"];
+      const obstacleTypes = ["barrier", "cone", "drifting", "rolling"];
       const type =
         currentLevel === 4
           ? "barrier"
@@ -486,7 +500,7 @@ if (
         sprite: obstacleSprites[type],
         lane,
         y: spawnY,
-        speed: type === "barrier" ? 46 : 42,
+        speed: type === "barrier" ? 46 : type === "rolling" ? 58 : 42,
         driftStart: elapsedTime,
       });
       obstacleNextAt = elapsedTime + (currentLevel === 4 ? 7.5 : 11);
@@ -661,13 +675,19 @@ if (
         if (
           !vehicle.passed &&
           vehicle.lane === currentLane &&
-          previousY <= carY + 56 &&
-          vehicle.y > carY + 56
+          (
+            (!vehicle.fastCar &&
+              previousY <= carY + 56 &&
+              vehicle.y > carY + 56) ||
+            (vehicle.fastCar &&
+              previousY >= carY - 56 &&
+              vehicle.y < carY - 56)
+          )
         ) {
           vehicle.passed = true;
           score += 50;
         }
-        if (traffic[index].y > cssHeight + 150) {
+        if (traffic[index].y > cssHeight + 150 || traffic[index].y < -150) {
           traffic.splice(index, 1);
         }
       }
@@ -687,7 +707,14 @@ if (
         return;
       }
 
-      if (!canSpawnInLane(dueConfig.lane)) {
+      const mixedSpeed =
+        dueConfig.speed * (0.78 + Math.random() * 0.55);
+      const isFastCar = mixedSpeed > dueConfig.speed * 1.18;
+      const fastCarSpawnPosition = cssHeight + 90;
+      const primarySpawnPosition = isFastCar
+        ? fastCarSpawnPosition
+        : spawnY;
+      if (!canSpawnInLane(dueConfig.lane, primarySpawnPosition)) {
         dueConfig.nextSpawnAt = elapsedTime + 0.25;
         return;
       }
@@ -702,18 +729,20 @@ if (
         laneChange &&
         targetLane >= 0 &&
         targetLane < 4 &&
-        canSpawnInLane(targetLane);
+        canSpawnInLane(targetLane, primarySpawnPosition);
 
       traffic.push({
         sprite: carSprites[dueConfig.type],
         type: dueConfig.type,
         lane: dueConfig.lane,
-        y: spawnY,
-        speed: dueConfig.speed,
+        y: isFastCar ? fastCarSpawnPosition : spawnY,
+        speed: isFastCar ? -mixedSpeed * 1.35 : mixedSpeed,
         passed: false,
         laneChange: laneChangePossible,
         targetLane: laneChangePossible ? targetLane : null,
         signalTimer: 0,
+        fastCar: isFastCar,
+        rearWarning: isFastCar,
       });
       levelPattern = chooseWeightedPattern();
       if (levelPattern === "clusters") {
@@ -723,7 +752,7 @@ if (
           type: dueConfig.type,
           lane: dueConfig.lane,
           y: spawnY - clusterOffset,
-          speed: dueConfig.speed,
+          speed: mixedSpeed * 0.96,
           passed: false,
         });
       } else if (levelPattern === "staggered") {
@@ -733,7 +762,7 @@ if (
           type: dueConfig.type,
           lane: staggeredLane,
           y: spawnY - 95,
-          speed: dueConfig.speed * 0.92,
+          speed: mixedSpeed * 0.92,
           passed: false,
         });
       } else if (levelPattern === "zigzag") {
@@ -743,7 +772,7 @@ if (
           type: dueConfig.type,
           lane: zigzagLane,
           y: spawnY - 145,
-          speed: dueConfig.speed * 1.08,
+          speed: mixedSpeed * 1.08,
           passed: false,
         });
       }
@@ -1161,6 +1190,23 @@ if (
           112,
         );
         if (
+          vehicle.fastCar &&
+          vehicle.rearWarning &&
+          Math.floor(elapsedTime * 8) % 2 === 0
+        ) {
+          context.fillStyle = "#facc15";
+          context.beginPath();
+          context.moveTo(trafficX, vehicle.y + 44);
+          context.lineTo(trafficX - 7, vehicle.y + 52);
+          context.lineTo(trafficX - 3, vehicle.y + 52);
+          context.lineTo(trafficX - 3, vehicle.y + 60);
+          context.lineTo(trafficX + 3, vehicle.y + 60);
+          context.lineTo(trafficX + 3, vehicle.y + 52);
+          context.lineTo(trafficX + 7, vehicle.y + 52);
+          context.closePath();
+          context.fill();
+        }
+        if (
           vehicle.laneChange &&
           vehicle.targetLane !== null &&
           vehicle.signalTimer < 0.8 &&
@@ -1198,13 +1244,30 @@ if (
             : 0;
         const obstacleWidth = 96;
         const obstacleHeight = obstacle.type === "barrier" ? 40 : 70;
-        context.drawImage(
-          obstacle.sprite,
-          laneCenter + drift - obstacleWidth / 2,
-          obstacle.y - obstacleHeight / 2,
-          obstacleWidth,
-          obstacleHeight,
-        );
+        if (obstacle.type === "rolling") {
+          context.save();
+          context.translate(
+            laneCenter + drift,
+            obstacle.y,
+          );
+          context.rotate(elapsedTime * 4);
+          context.drawImage(
+            obstacle.sprite,
+            -obstacleWidth / 2,
+            -obstacleHeight / 2,
+            obstacleWidth,
+            obstacleHeight,
+          );
+          context.restore();
+        } else {
+          context.drawImage(
+            obstacle.sprite,
+            laneCenter + drift - obstacleWidth / 2,
+            obstacle.y - obstacleHeight / 2,
+            obstacleWidth,
+            obstacleHeight,
+          );
+        }
       });
 
       const upcomingObstacle = obstacles.find(
