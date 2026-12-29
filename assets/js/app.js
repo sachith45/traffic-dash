@@ -509,6 +509,34 @@ if (
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
+    const roadCenterAt = (distance) => {
+      const width = roadWidthAt(distance);
+      const minCenter = width / 2 + 20;
+      const maxCenter = cssWidth - width / 2 - 20;
+      const target =
+        cssWidth / 2 +
+        Math.sin(distance * 0.0021) * cssWidth * 0.12 +
+        Math.sin(distance * 0.0007 + 1.2) * cssWidth * 0.04;
+      return Math.max(minCenter, Math.min(maxCenter, target));
+    };
+
+    const roadWidthAt = (distance) => {
+      const target =
+        cssWidth * 0.62 + Math.sin(distance * 0.0013 + 0.8) * cssWidth * 0.07;
+      return Math.max(180, Math.min(cssWidth * 0.9, 520, target));
+    };
+
+    const roadGeometryAt = (distance) => {
+      const center = roadCenterAt(distance);
+      const width = roadWidthAt(distance);
+      return {
+        center,
+        width,
+        left: center - width / 2,
+        right: center + width / 2,
+      };
+    };
+
     const updateControls = (deltaTime) => {
       const steerInput =
         (pressedKeys.has("ArrowRight") || pressedKeys.has("KeyD") ? 1 : 0) -
@@ -610,13 +638,18 @@ if (
       return collectPoints ? overlapPoints : false;
     };
 
-    const checkCollisions = (carY, tilt, roadLeft, laneWidth) => {
+    const checkCollisions = (carY, tilt) => {
       const carBox = getRotatedBounds(carCenterX, carY, tilt);
       const collisions = [];
       const overlapPoints = [];
 
       traffic.forEach((vehicle) => {
-        const trafficX = roadLeft + laneWidth * (vehicle.lane + 0.5);
+        const trafficDistance =
+          distanceMeters + (cssHeight * 0.68 - vehicle.y) * 0.35;
+        const trafficGeometry = roadGeometryAt(trafficDistance);
+        const trafficX =
+          trafficGeometry.left +
+          trafficGeometry.width * (vehicle.lane + 0.5) / 4;
         const trafficBox = {
           left: trafficX - 32,
           right: trafficX + 32,
@@ -659,21 +692,43 @@ if (
         context.fillRect(x, 0, grassStripeWidth, cssHeight);
       }
 
-      const roadWidth = Math.min(cssWidth * 0.62, 520);
-      const roadLeft = (cssWidth - roadWidth) / 2;
-      const roadRight = roadLeft + roadWidth;
+      const carY = cssHeight * 0.68;
+      const currentGeometry = roadGeometryAt(distanceMeters);
+      const roadLeft = currentGeometry.left;
+      const roadRight = currentGeometry.right;
+      const roadWidth = currentGeometry.width;
       const shoulderWidth = Math.max(8, Math.min(14, roadWidth * 0.025));
 
-      context.fillStyle = "#bfc1bd";
-      context.fillRect(
-        roadLeft - shoulderWidth,
-        0,
-        roadWidth + shoulderWidth * 2,
-        cssHeight,
-      );
+      const roadPoints = [];
+      const shoulderPoints = [];
+      for (let y = 0; y <= cssHeight; y += 12) {
+        const distance = distanceMeters + (carY - y) * 0.35;
+        const geometry = roadGeometryAt(distance);
+        roadPoints.push({
+          y,
+          left: geometry.left,
+          right: geometry.right,
+        });
+        shoulderPoints.push({
+          y,
+          left: geometry.left - shoulderWidth,
+          right: geometry.right + shoulderWidth,
+        });
+      }
 
-      context.fillStyle = "#45494d";
-      context.fillRect(roadLeft, 0, roadWidth, cssHeight);
+      const fillRoadPolygon = (points, color) => {
+        context.fillStyle = color;
+        context.beginPath();
+        context.moveTo(points[0].left, points[0].y);
+        points.forEach((point) => context.lineTo(point.left, point.y));
+        for (let index = points.length - 1; index >= 0; index -= 1) {
+          context.lineTo(points[index].right, points[index].y);
+        }
+        context.closePath();
+        context.fill();
+      };
+      fillRoadPolygon(shoulderPoints, "#bfc1bd");
+      fillRoadPolygon(roadPoints, "#45494d");
 
       context.fillStyle = "rgba(255, 255, 255, 0.025)";
       for (let y = 0; y < cssHeight; y += 36) {
@@ -682,32 +737,52 @@ if (
 
       context.strokeStyle = "#f8f4d7";
       context.lineWidth = 4;
-      context.beginPath();
-      context.moveTo(roadLeft + shoulderWidth, 0);
-      context.lineTo(roadLeft + shoulderWidth, cssHeight);
-      context.moveTo(roadRight - shoulderWidth, 0);
-      context.lineTo(roadRight - shoulderWidth, cssHeight);
-      context.stroke();
+      [-1, 1].forEach((side) => {
+        context.beginPath();
+        roadPoints.forEach((point, index) => {
+          const distance = distanceMeters + (carY - point.y) * 0.35;
+          const geometry = roadGeometryAt(distance);
+          const x =
+            side < 0
+              ? geometry.left + shoulderWidth
+              : geometry.right - shoulderWidth;
+          if (index === 0) {
+            context.moveTo(x, point.y);
+          } else {
+            context.lineTo(x, point.y);
+          }
+        });
+        context.stroke();
+      });
 
       const laneCount = 4;
-      const laneWidth = roadWidth / laneCount;
       context.strokeStyle = "#f3f0dc";
       context.lineWidth = 3;
       context.setLineDash([26, 22]);
       context.lineDashOffset = roadTravelPosition * 1.9;
 
       for (let lane = 1; lane < laneCount; lane += 1) {
-        const x = roadLeft + laneWidth * lane;
         context.beginPath();
-        context.moveTo(x, 0);
-        context.lineTo(x, cssHeight);
+        roadPoints.forEach((point, index) => {
+          const distance =
+            distanceMeters + (carY - point.y) * 0.35;
+          const geometry = roadGeometryAt(distance);
+          const x =
+            geometry.left + geometry.width * lane / laneCount;
+          if (index === 0) {
+            context.moveTo(x, point.y);
+          } else {
+            context.lineTo(x, point.y);
+          }
+        });
         context.stroke();
       }
 
       context.setLineDash([]);
       context.lineDashOffset = 0;
 
-      const carLaneCenter = roadLeft + laneWidth * 2.5;
+      const carLaneCenter =
+        currentGeometry.left + currentGeometry.width * 2.5 / laneCount;
       if (carCenterX === 0) {
         carCenterX = carLaneCenter;
       }
@@ -727,15 +802,8 @@ if (
         roadTravelPosition = cssHeight * 0.55;
         hasInitializedTravel = true;
       }
-      const carY =
-        cssHeight * 0.68;
       const tilt = (steeringVelocity / 180) * 0.12;
-      const collisionResult = checkCollisions(
-        carY,
-        tilt,
-        roadLeft,
-        laneWidth,
-      );
+      const collisionResult = checkCollisions(carY, tilt);
 
       context.save();
       context.translate(carCenterX, carY);
@@ -749,7 +817,12 @@ if (
       context.restore();
 
       traffic.forEach((vehicle) => {
-        const trafficX = roadLeft + laneWidth * (vehicle.lane + 0.5);
+        const trafficDistance =
+          distanceMeters + (carY - vehicle.y) * 0.35;
+        const trafficGeometry = roadGeometryAt(trafficDistance);
+        const trafficX =
+          trafficGeometry.left +
+          trafficGeometry.width * (vehicle.lane + 0.5) / laneCount;
         context.drawImage(
           vehicle.sprite,
           trafficX - 32,
@@ -769,7 +842,12 @@ if (
           collisionResult.carBox.bottom - collisionResult.carBox.top,
         );
         traffic.forEach((vehicle) => {
-          const trafficX = roadLeft + laneWidth * (vehicle.lane + 0.5);
+          const trafficDistance =
+            distanceMeters + (carY - vehicle.y) * 0.35;
+          const trafficGeometry = roadGeometryAt(trafficDistance);
+          const trafficX =
+            trafficGeometry.left +
+            trafficGeometry.width * (vehicle.lane + 0.5) / laneCount;
           context.strokeStyle = "#ff3b30";
           context.strokeRect(trafficX - 32, vehicle.y - 56, 64, 112);
         });
@@ -800,12 +878,24 @@ if (
       const finishProgress = Math.min(1, distanceMeters / finishLineDistance);
       const finishLineY =
         cssHeight + 100 - finishProgress * (cssHeight + 100 - carY);
+      const finishGeometry = roadGeometryAt(finishLineDistance);
       context.fillStyle = "#ffffff";
-      context.fillRect(roadLeft, finishLineY - 5, roadWidth, 10);
+      context.fillRect(
+        finishGeometry.left,
+        finishLineY - 5,
+        finishGeometry.width,
+        10,
+      );
       const checkerSize = 14;
-      for (let x = roadLeft; x < roadRight; x += checkerSize) {
+      for (
+        let x = finishGeometry.left;
+        x < finishGeometry.right;
+        x += checkerSize
+      ) {
         for (let row = 0; row < 2; row += 1) {
-          const checkerIndex = Math.floor((x - roadLeft) / checkerSize);
+          const checkerIndex = Math.floor(
+            (x - finishGeometry.left) / checkerSize,
+          );
           context.fillStyle =
             (checkerIndex + row) % 2 === 0 ? "#111827" : "#ffffff";
           context.fillRect(
@@ -850,13 +940,33 @@ if (
         carCenterX += steeringVelocity * deltaTime;
         roadTravelPosition += speed * deltaTime;
       }
-      const roadWidth = Math.min(cssWidth * 0.62, 520);
-      const roadLeft = (cssWidth - roadWidth) / 2;
+      const currentGeometry = roadGeometryAt(distanceMeters);
+      const roadWidth = currentGeometry.width;
+      const roadLeft = currentGeometry.left;
       const laneWidth = roadWidth / 4;
+      if (carCenterX === 0) {
+        carCenterX =
+          currentGeometry.left + currentGeometry.width * 2.5 / 4;
+      }
       const currentLane = Math.max(
         0,
-        Math.min(3, Math.floor((carCenterX - roadLeft) / laneWidth)),
+        Math.min(
+          3,
+          Math.floor((carCenterX - roadLeft) / laneWidth),
+        ),
       );
+      const shoulderWidth = Math.max(
+        8,
+        Math.min(14, currentGeometry.width * 0.025),
+      );
+      const minCarX = currentGeometry.left + shoulderWidth + 32;
+      const maxCarX = currentGeometry.right - shoulderWidth - 32;
+      if (
+        carCenterX <= minCarX + 1 ||
+        carCenterX >= maxCarX - 1
+      ) {
+        speed = Math.max(0, speed - 45 * deltaTime);
+      }
       const carY = cssHeight * 0.68;
       if (gameState === "PLAYING" && pauseState === "RUNNING") {
         updateTraffic(deltaTime, carY, currentLane);
