@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Traffic analytics dashboard">
+    <title>Traffic Dashboard</title>
+    <link rel="stylesheet" href="./assets/css/styles.css">
+    <script src="./assets/js/app.js" defer></script>
+  </head>
+  <body>
+    <div class="dashboard-shell">
+      <aside class="sidebar" aria-label="Primary navigation">
+        <a class="brand" href="#" aria-label="Traffic Dashboard home">
+          <span class="brand-mark" aria-hidden="true">TD</span>
+          <span>Traffic Dashboard</span>
+        </a>
+
+        <nav>
+          <a class="nav-link active" href="#overview" aria-current="page">Overview</a>
+          <a class="nav-link" href="#traffic">Traffic</a>
+          <a class="nav-link" href="#sources">Sources</a>
+          <a class="nav-link" href="#reports">Reports</a>
+        </nav>
+      </aside>
+
+      <div class="dashboard-content">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Analytics workspace</p>
+            <h1>Traffic overview</h1>
+          </div>
+          <button class="button" type="button">Export report</button>
+        </header>
+
+        <main id="overview">
+          <section class="kpi-grid" aria-label="Traffic summary">
+            <article class="card kpi-card">
+              <p class="card-label">Visitors</p>
+              <p class="kpi-value">24,892</p>
+              <p class="trend positive">+12.4% from last period</p>
+            </article>
+            <article class="card kpi-card">
+              <p class="card-label">Page views</p>
+              <p class="kpi-value">68,430</p>
+              <p class="trend positive">+8.7% from last period</p>
+            </article>
+            <article class="card kpi-card">
+              <p class="card-label">Bounce rate</p>
+              <p class="kpi-value">42.6%</p>
+              <p class="trend negative">+1.2% from last period</p>
+            </article>
+            <article class="card kpi-card">
+              <p class="card-label">Avg. session</p>
+              <p class="kpi-value">4m 18s</p>
+              <p class="trend positive">+5.1% from last period</p>
+            </article>
+          </section>
+
+          <section class="content-grid">
+            <article class="card chart-card" id="traffic">
+              <div class="card-header">
+                <div>
+                  <p class="card-label">Traffic trend</p>
+                  <h2>Visitors over time</h2>
+                </div>
+                <span class="status">Live</span>
+              </div>
+              <div class="chart-placeholder" aria-label="Traffic chart placeholder">
+                Chart area
+              </div>
+            </article>
+
+            <article class="card sources-card" id="sources">
+              <div class="card-header">
+                <div>
+                  <p class="card-label">Acquisition</p>
+                  <h2>Top sources</h2>
+                </div>
+              </div>
+              <ul class="source-list">
+                <li><span>Organic search</span><strong>42%</strong></li>
+                <li><span>Direct</span><strong>28%</strong></li>
+                <li><span>Social</span><strong>18%</strong></li>
+                <li><span>Referral</span><strong>12%</strong></li>
+              </ul>
+            </article>
+          </section>
+
+          <section class="card table-card" id="reports">
+            <div class="card-header">
+              <div>
+                <p class="card-label">Recent activity</p>
+                <h2>Top pages</h2>
+              </div>
+            </div>
+            <div class="table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Page</th>
+                    <th scope="col">Views</th>
+                    <th scope="col">Visitors</th>
+                    <th scope="col">Bounce rate</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>/dashboard</td>
+                    <td>18,420</td>
+                    <td>12,936</td>
+                    <td>31.8%</td>
+                  </tr>
+                  <tr>
+                    <td>/products</td>
+                    <td>14,208</td>
+                    <td>9,104</td>
+                    <td>38.2%</td>
+                  </tr>
+                  <tr>
+                    <td>/pricing</td>
+                    <td>8,732</td>
+                    <td>6,285</td>
+                    <td>44.1%</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </body>
+</html>
