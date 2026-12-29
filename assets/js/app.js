@@ -5,6 +5,8 @@ const collisionOutput = document.querySelector("#collision-debug");
 const scoreOutput = document.querySelector("#score-debug");
 const distanceOutput = document.querySelector("#distance-debug");
 const distanceProgress = document.querySelector("#distance-progress");
+const mainMenu = document.querySelector("#main-menu");
+const levelCards = Array.from(document.querySelectorAll(".level-card"));
 
 if (
   canvas instanceof HTMLCanvasElement &&
@@ -13,7 +15,9 @@ if (
   collisionOutput instanceof HTMLOutputElement &&
   scoreOutput instanceof HTMLOutputElement &&
   distanceOutput instanceof HTMLOutputElement &&
-  distanceProgress instanceof HTMLProgressElement
+  distanceProgress instanceof HTMLProgressElement &&
+  mainMenu instanceof HTMLElement &&
+  levelCards.length === 4
 ) {
   const context = canvas.getContext("2d");
 
@@ -36,7 +40,24 @@ if (
     let distanceMeters = 0;
     let lastMeterFloor = 0;
     let score = 0;
-    let gameState = "PLAYING";
+    let gameState = "MENU";
+    let currentLevel = 1;
+    let selectedLevel = 1;
+    let unlockedLevel = 1;
+    try {
+      const storedUnlockedLevel = Number(
+        window.localStorage.getItem("trafficDashUnlockedLevel"),
+      );
+      if (
+        Number.isInteger(storedUnlockedLevel) &&
+        storedUnlockedLevel >= 1 &&
+        storedUnlockedLevel <= 4
+      ) {
+        unlockedLevel = storedUnlockedLevel;
+      }
+    } catch (error) {
+      console.warn("Unable to read saved level unlocks.", error);
+    }
     const pressedKeys = new Set();
     const controlKeys = new Set([
       "ArrowLeft",
@@ -49,6 +70,9 @@ if (
       "KeyS",
       "KeyH",
       "KeyR",
+      "KeyM",
+      "Enter",
+      "Escape",
     ]);
 
     const carSprite = document.createElement("canvas");
@@ -293,10 +317,66 @@ if (
       { lane: 2, interval: 7.5, type: "sedan", speed: 44, nextSpawnAt: 7.5 },
       { lane: 3, interval: 8.5, type: "truck", speed: 28, nextSpawnAt: 8.5 },
     ];
+    const levelConfigs = [
+      { intervalScale: 1, speedScale: 1, finishDistance: 1000 },
+      { intervalScale: 0.85, speedScale: 1.1, finishDistance: 1200 },
+      { intervalScale: 0.72, speedScale: 1.2, finishDistance: 1400 },
+      { intervalScale: 0.62, speedScale: 1.35, finishDistance: 1600 },
+    ];
+    const baseIntervals = [5.5, 6.5, 7.5, 8.5];
+    const baseSpeeds = [38, 32, 44, 28];
     const traffic = [];
     const spawnY = -80;
     const minimumSpacing = 150;
-    const finishLineDistance = 1000;
+    let finishLineDistance = 1000;
+
+    const updateLevelCards = () => {
+      levelCards.forEach((card, index) => {
+        const level = index + 1;
+        const unlocked = level <= unlockedLevel;
+        card.classList.toggle("locked", !unlocked);
+        card.classList.toggle("selected", level === selectedLevel);
+        card.setAttribute("aria-disabled", unlocked ? "false" : "true");
+        card.setAttribute(
+          "aria-label",
+          `Level ${level}, ${unlocked ? "unlocked" : "locked"}`,
+        );
+        const status = card.querySelector("small");
+        if (status) {
+          status.textContent = unlocked ? "Unlocked" : "Locked";
+        }
+      });
+    };
+    updateLevelCards();
+
+    const saveUnlockedLevel = () => {
+      try {
+        window.localStorage.setItem(
+          "trafficDashUnlockedLevel",
+          String(unlockedLevel),
+        );
+      } catch (error) {
+        console.warn("Unable to save level unlocks.", error);
+      }
+    };
+
+    const showMenu = () => {
+      gameState = "MENU";
+      mainMenu.classList.remove("hidden");
+      mainMenu.setAttribute("aria-hidden", "false");
+      selectedLevel = Math.min(currentLevel, unlockedLevel);
+      updateLevelCards();
+      levelCards[selectedLevel - 1].focus();
+    };
+
+    const applyLevelConfig = () => {
+      const config = levelConfigs[currentLevel - 1];
+      finishLineDistance = config.finishDistance;
+      laneConfigs.forEach((laneConfig, index) => {
+        laneConfig.interval = baseIntervals[index] * config.intervalScale;
+        laneConfig.speed = baseSpeeds[index] * config.speedScale;
+      });
+    };
 
     const resetLevel = () => {
       elapsedTime = 0;
@@ -319,6 +399,19 @@ if (
         config.nextSpawnAt = config.interval;
       });
       distanceProgress.value = 0;
+    };
+
+    const startLevel = (level) => {
+      if (level > unlockedLevel) {
+        return;
+      }
+      currentLevel = level;
+      applyLevelConfig();
+      resetLevel();
+      gameState = "PLAYING";
+      mainMenu.classList.add("hidden");
+      mainMenu.setAttribute("aria-hidden", "true");
+      canvas.focus();
     };
 
     const updateTraffic = (deltaTime, carY, currentLane) => {
@@ -709,8 +802,8 @@ if (
         context.font = "600 15px sans-serif";
         context.fillText(
           gameState === "GAME_OVER"
-            ? "Press Enter or R to reset"
-            : `Score: ${score} · Press Enter or R to reset`,
+            ? "Enter/R reset · M/Esc menu"
+            : `Score: ${score} · Enter next · R replay · M/Esc menu`,
           cssWidth / 2,
           cssHeight / 2 + 15,
         );
@@ -770,6 +863,9 @@ if (
       distanceProgress.value = Math.min(finishLineDistance, distanceMeters);
       if (distanceMeters >= finishLineDistance && gameState === "PLAYING") {
         gameState = "LEVEL_COMPLETE";
+        unlockedLevel = Math.max(unlockedLevel, Math.min(4, currentLevel + 1));
+        saveUnlockedLevel();
+        updateLevelCards();
       }
       drawRoad();
       requestAnimationFrame(loop);
@@ -777,21 +873,55 @@ if (
 
     const resizeObserver = new ResizeObserver(resizeCanvas);
     window.addEventListener("keydown", (event) => {
+      if (gameState === "MENU") {
+        if (event.code === "ArrowRight" || event.code === "ArrowDown") {
+          event.preventDefault();
+          selectedLevel = Math.min(4, selectedLevel + 1);
+          updateLevelCards();
+          levelCards[selectedLevel - 1].focus();
+          return;
+        }
+        if (event.code === "ArrowLeft" || event.code === "ArrowUp") {
+          event.preventDefault();
+          selectedLevel = Math.max(1, selectedLevel - 1);
+          updateLevelCards();
+          levelCards[selectedLevel - 1].focus();
+          return;
+        }
+        if (event.code === "Enter" && !event.repeat) {
+          event.preventDefault();
+          startLevel(selectedLevel);
+          return;
+        }
+      }
+
       if (controlKeys.has(event.code)) {
         event.preventDefault();
         pressedKeys.add(event.code);
+      }
+      if (
+        (event.code === "Escape" || event.code === "KeyM") &&
+        gameState !== "MENU"
+      ) {
+        event.preventDefault();
+        showMenu();
+        return;
       }
       if (event.code === "KeyH" && !event.repeat) {
         event.preventDefault();
         debugMode = !debugMode;
       }
-      if (
-        (event.code === "Enter" || event.code === "KeyR") &&
-        gameState !== "PLAYING" &&
-        !event.repeat
-      ) {
+      if (event.code === "KeyR" && gameState !== "PLAYING" && !event.repeat) {
         event.preventDefault();
         resetLevel();
+      }
+      if (event.code === "Enter" && gameState !== "PLAYING" && !event.repeat) {
+        event.preventDefault();
+        if (gameState === "LEVEL_COMPLETE" && currentLevel < 4) {
+          startLevel(currentLevel + 1);
+        } else {
+          resetLevel();
+        }
       }
     });
     window.addEventListener("keyup", (event) => {
@@ -801,6 +931,23 @@ if (
       }
     });
     window.addEventListener("blur", () => pressedKeys.clear());
+    levelCards.forEach((card, index) => {
+      card.addEventListener("mouseenter", () => {
+        selectedLevel = index + 1;
+        updateLevelCards();
+      });
+      card.addEventListener("click", () => {
+        selectedLevel = index + 1;
+        updateLevelCards();
+        if (selectedLevel <= unlockedLevel) {
+          startLevel(selectedLevel);
+        }
+      });
+      card.addEventListener("focus", () => {
+        selectedLevel = index + 1;
+        updateLevelCards();
+      });
+    });
     canvas.addEventListener("click", () => {
       if (gameState !== "PLAYING") {
         resetLevel();
