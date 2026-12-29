@@ -1,7 +1,12 @@
 const canvas = document.querySelector("#traffic-chart");
 const fpsOutput = document.querySelector("#fps-debug");
+const speedOutput = document.querySelector("#speed-debug");
 
-if (canvas instanceof HTMLCanvasElement && fpsOutput instanceof HTMLOutputElement) {
+if (
+  canvas instanceof HTMLCanvasElement &&
+  fpsOutput instanceof HTMLOutputElement &&
+  speedOutput instanceof HTMLOutputElement
+) {
   const context = canvas.getContext("2d");
 
   if (context) {
@@ -11,6 +16,22 @@ if (canvas instanceof HTMLCanvasElement && fpsOutput instanceof HTMLOutputElemen
     let elapsedTime = 0;
     let fpsFrames = 0;
     let fpsElapsed = 0;
+    let carCenterX = 0;
+    let steeringVelocity = 0;
+    let speed = 48;
+    let roadTravelPosition = 0;
+    let hasInitializedTravel = false;
+    const pressedKeys = new Set();
+    const controlKeys = new Set([
+      "ArrowLeft",
+      "ArrowRight",
+      "ArrowUp",
+      "ArrowDown",
+      "KeyA",
+      "KeyD",
+      "KeyW",
+      "KeyS",
+    ]);
 
     const carSprite = document.createElement("canvas");
     carSprite.width = 64;
@@ -133,6 +154,31 @@ if (canvas instanceof HTMLCanvasElement && fpsOutput instanceof HTMLOutputElemen
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
+    const updateControls = (deltaTime) => {
+      const steerInput =
+        (pressedKeys.has("ArrowRight") || pressedKeys.has("KeyD") ? 1 : 0) -
+        (pressedKeys.has("ArrowLeft") || pressedKeys.has("KeyA") ? 1 : 0);
+      const accelerate =
+        pressedKeys.has("ArrowUp") || pressedKeys.has("KeyW");
+      const brake =
+        pressedKeys.has("ArrowDown") || pressedKeys.has("KeyS");
+
+      steeringVelocity += steerInput * 360 * deltaTime;
+      if (steerInput === 0) {
+        steeringVelocity *= Math.exp(-5 * deltaTime);
+      }
+      steeringVelocity = Math.max(-180, Math.min(180, steeringVelocity));
+
+      if (accelerate) {
+        speed += 55 * deltaTime;
+      } else if (brake) {
+        speed -= 80 * deltaTime;
+      } else {
+        speed += (48 - speed) * Math.min(1, 18 * deltaTime);
+      }
+      speed = Math.max(0, Math.min(120, speed));
+    };
+
     const drawRoad = () => {
       context.clearRect(0, 0, cssWidth, cssHeight);
 
@@ -180,7 +226,7 @@ if (canvas instanceof HTMLCanvasElement && fpsOutput instanceof HTMLOutputElemen
       context.strokeStyle = "#f3f0dc";
       context.lineWidth = 3;
       context.setLineDash([26, 22]);
-      context.lineDashOffset = elapsedTime * 90;
+      context.lineDashOffset = roadTravelPosition * 1.9;
 
       for (let lane = 1; lane < laneCount; lane += 1) {
         const x = roadLeft + laneWidth * lane;
@@ -194,23 +240,44 @@ if (canvas instanceof HTMLCanvasElement && fpsOutput instanceof HTMLOutputElemen
       context.lineDashOffset = 0;
 
       const carLaneCenter = roadLeft + laneWidth * 2.5;
-      const carTravelDistance = cssHeight + 160;
-      const carY =
-        ((elapsedTime * 48 + cssHeight * 0.55) % carTravelDistance) - 80;
+      if (carCenterX === 0) {
+        carCenterX = carLaneCenter;
+      }
 
-      context.drawImage(
-        carSprite,
-        carLaneCenter - 32,
-        carY - 56,
-        64,
-        112,
-      );
+      const minCarX = roadLeft + shoulderWidth + 32;
+      const maxCarX = roadRight - shoulderWidth - 32;
+      carCenterX = Math.max(minCarX, Math.min(maxCarX, carCenterX));
+
+      if (carCenterX <= minCarX && steeringVelocity < 0) {
+        steeringVelocity = 0;
+      }
+      if (carCenterX >= maxCarX && steeringVelocity > 0) {
+        steeringVelocity = 0;
+      }
+
+      const carTravelDistance = cssHeight + 160;
+      if (!hasInitializedTravel) {
+        roadTravelPosition = cssHeight * 0.55;
+        hasInitializedTravel = true;
+      }
+      const carY =
+        (roadTravelPosition % carTravelDistance) - 80;
+      const tilt = (steeringVelocity / 180) * 0.12;
+
+      context.save();
+      context.translate(carCenterX, carY);
+      context.rotate(tilt);
+      context.drawImage(carSprite, -32, -56, 64, 112);
+      context.restore();
     };
 
     const loop = (currentTime) => {
       const deltaTime = Math.min((currentTime - previousTime) / 1000, 0.1);
       previousTime = currentTime;
       elapsedTime += deltaTime;
+      updateControls(deltaTime);
+      carCenterX += steeringVelocity * deltaTime;
+      roadTravelPosition += speed * deltaTime;
       fpsElapsed += deltaTime;
       fpsFrames += 1;
 
@@ -222,11 +289,27 @@ if (canvas instanceof HTMLCanvasElement && fpsOutput instanceof HTMLOutputElemen
         fpsElapsed = 0;
       }
 
+      const speedText = `SPEED: ${Math.round(speed)}`;
+      speedOutput.value = speedText;
+      speedOutput.textContent = speedText;
       drawRoad();
       requestAnimationFrame(loop);
     };
 
     const resizeObserver = new ResizeObserver(resizeCanvas);
+    window.addEventListener("keydown", (event) => {
+      if (controlKeys.has(event.code)) {
+        event.preventDefault();
+        pressedKeys.add(event.code);
+      }
+    });
+    window.addEventListener("keyup", (event) => {
+      if (controlKeys.has(event.code)) {
+        event.preventDefault();
+        pressedKeys.delete(event.code);
+      }
+    });
+    window.addEventListener("blur", () => pressedKeys.clear());
     resizeObserver.observe(canvas);
     resizeCanvas();
     requestAnimationFrame(loop);
