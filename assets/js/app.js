@@ -15,6 +15,7 @@ const pauseMenu = document.querySelector("#pause-menu");
 const pauseButtons = Array.from(
   document.querySelectorAll("[data-pause-action]"),
 );
+const screenTransition = document.querySelector("#screen-transition");
 
 if (
   canvas instanceof HTMLCanvasElement &&
@@ -31,7 +32,8 @@ if (
   levelCards.length === 4 &&
   resetProgressButton instanceof HTMLButtonElement &&
   pauseMenu instanceof HTMLElement &&
-  pauseButtons.length === 3
+  pauseButtons.length === 3 &&
+  screenTransition instanceof HTMLElement
 ) {
   const context = canvas.getContext("2d");
 
@@ -63,6 +65,10 @@ if (
     let breathingUntil = 0;
     let pauseState = "RUNNING";
     let selectedPauseAction = 0;
+    let shake = 0;
+    let collisionCooldown = 0;
+    const particles = [];
+    const popups = [];
     let currentLevel = 1;
     let selectedLevel = 1;
     let unlockedLevel = 1;
@@ -586,6 +592,17 @@ if (
       selectedLevel = Math.min(currentLevel, unlockedLevel);
       updateLevelCards();
       levelCards[selectedLevel - 1].focus();
+      triggerScreenTransition();
+    };
+
+    const triggerScreenTransition = () => {
+      screenTransition.classList.remove("active");
+      void screenTransition.offsetWidth;
+      screenTransition.classList.add("active");
+      window.setTimeout(
+        () => screenTransition.classList.remove("active"),
+        380,
+      );
     };
 
     const showPauseMenu = () => {
@@ -640,6 +657,10 @@ if (
         config.nextSpawnAt = config.interval;
       });
       distanceProgress.value = 0;
+      particles.length = 0;
+      popups.length = 0;
+      shake = 0;
+      collisionCooldown = 0;
     };
 
     const startLevel = (level) => {
@@ -658,9 +679,15 @@ if (
       mainMenu.classList.add("hidden");
       mainMenu.setAttribute("aria-hidden", "true");
       canvas.focus();
+      triggerScreenTransition();
     };
 
-    const updateTraffic = (deltaTime, carY, currentLane) => {
+    const updateTraffic = (
+      deltaTime,
+      carY,
+      currentLane,
+      carCenterX,
+    ) => {
       for (let index = traffic.length - 1; index >= 0; index -= 1) {
         const vehicle = traffic[index];
         const previousY = vehicle.y;
@@ -694,6 +721,35 @@ if (
         ) {
           vehicle.passed = true;
           score += 50;
+          popups.push({
+            x: carCenterX,
+            y: carY - 70,
+            text: "+50 PASSED",
+            life: 1,
+          });
+        }
+        const verticalOverlap = Math.abs(vehicle.y - carY) < 70;
+        const trafficDistance =
+          distanceMeters + (carY - vehicle.y) * 0.35;
+        const trafficGeometry = roadGeometryAt(trafficDistance);
+        const trafficX =
+          trafficGeometry.left +
+          trafficGeometry.width * (vehicle.lane + 0.5) / 4;
+        const horizontalGap = Math.abs(carCenterX - trafficX);
+        if (
+          verticalOverlap &&
+          horizontalGap > 38 &&
+          horizontalGap < 95 &&
+          !vehicle.nearMiss
+        ) {
+          vehicle.nearMiss = true;
+          score += 50;
+          popups.push({
+            x: carCenterX,
+            y: carY - 90,
+            text: "+50 NEAR MISS",
+            life: 1,
+          });
         }
         if (traffic[index].y > cssHeight + 150 || traffic[index].y < -150) {
           traffic.splice(index, 1);
@@ -751,6 +807,7 @@ if (
         signalTimer: 0,
         fastCar: isFastCar,
         rearWarning: isFastCar,
+        nearMiss: false,
       });
       levelPattern = chooseWeightedPattern();
       if (levelPattern === "clusters") {
@@ -762,6 +819,7 @@ if (
           y: spawnY - clusterOffset,
           speed: mixedSpeed * 0.96,
           passed: false,
+          nearMiss: false,
         });
       } else if (levelPattern === "staggered") {
         const staggeredLane = (dueConfig.lane + 1) % 4;
@@ -772,6 +830,7 @@ if (
           y: spawnY - 95,
           speed: mixedSpeed * 0.92,
           passed: false,
+          nearMiss: false,
         });
       } else if (levelPattern === "zigzag") {
         const zigzagLane = (dueConfig.lane + 1) % 4;
@@ -782,9 +841,70 @@ if (
           y: spawnY - 145,
           speed: mixedSpeed * 1.08,
           passed: false,
+          nearMiss: false,
         });
       }
       dueConfig.nextSpawnAt = elapsedTime + dueConfig.interval;
+    };
+
+    const spawnCrashParticles = (x, y) => {
+      for (let index = 0; index < 26; index += 1) {
+        const angle = Math.random() * Math.PI * 2;
+        const speedValue = 45 + Math.random() * 95;
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speedValue,
+          vy: Math.sin(angle) * speedValue,
+          life: 0.45 + Math.random() * 0.35,
+          size: 2 + Math.random() * 4,
+          color: Math.random() < 0.5 ? "#facc15" : "#ef4444",
+        });
+      }
+    };
+
+    const updateEffects = (deltaTime) => {
+      for (let index = particles.length - 1; index >= 0; index -= 1) {
+        const particle = particles[index];
+        particle.x += particle.vx * deltaTime;
+        particle.y += particle.vy * deltaTime;
+        particle.vy += 90 * deltaTime;
+        particle.life -= deltaTime;
+        if (particle.life <= 0) {
+          particles.splice(index, 1);
+        }
+      }
+      for (let index = popups.length - 1; index >= 0; index -= 1) {
+        const popup = popups[index];
+        popup.y -= 38 * deltaTime;
+        popup.life -= deltaTime;
+        if (popup.life <= 0) {
+          popups.splice(index, 1);
+        }
+      }
+    };
+
+    const drawEffects = () => {
+      particles.forEach((particle) => {
+        context.globalAlpha = Math.min(1, particle.life * 2);
+        context.fillStyle = particle.color;
+        context.fillRect(
+          particle.x,
+          particle.y,
+          particle.size,
+          particle.size,
+        );
+      });
+      context.globalAlpha = 1;
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.font = "800 14px sans-serif";
+      popups.forEach((popup) => {
+        context.globalAlpha = Math.min(1, popup.life * 2);
+        context.fillStyle = "#facc15";
+        context.fillText(popup.text, popup.x, popup.y);
+      });
+      context.globalAlpha = 1;
     };
 
     const resizeCanvas = () => {
@@ -1056,6 +1176,11 @@ if (
 
     const drawRoad = () => {
       context.clearRect(0, 0, cssWidth, cssHeight);
+      context.save();
+      context.translate(
+        (Math.random() - 0.5) * shake,
+        (Math.random() - 0.5) * shake,
+      );
 
       context.fillStyle = "#4c9a50";
       context.fillRect(0, 0, cssWidth, cssHeight);
@@ -1064,6 +1189,38 @@ if (
       const grassStripeWidth = 28;
       for (let x = -grassStripeWidth; x < cssWidth; x += grassStripeWidth * 2) {
         context.fillRect(x, 0, grassStripeWidth, cssHeight);
+      }
+
+      if (speed > 75) {
+        context.strokeStyle = "rgba(255, 255, 255, 0.32)";
+        context.lineWidth = 2;
+        for (let line = 0; line < 14; line += 1) {
+          const y =
+            (line * 79 + elapsedTime * speed * 2.2) % (cssHeight + 80) - 40;
+          const edge = line % 2 === 0 ? 0 : cssWidth;
+          context.beginPath();
+          context.moveTo(edge, y);
+          context.lineTo(edge + (edge === 0 ? 1 : -1) * 70, y - 40);
+          context.stroke();
+        }
+      }
+
+      for (let y = 20; y < cssHeight; y += 92) {
+        const sceneryDistance = distanceMeters + (cssHeight * 0.68 - y) * 0.35;
+        const sceneryGeometry = roadGeometryAt(sceneryDistance);
+        const side = Math.floor(y / 92) % 2 === 0 ? -1 : 1;
+        const x =
+          side < 0
+            ? sceneryGeometry.left - 42
+            : sceneryGeometry.right + 42;
+        context.fillStyle = "#78350f";
+        context.fillRect(x - 2, y - 8, 4, 17);
+        context.fillStyle = "#166534";
+        context.beginPath();
+        context.arc(x, y - 14, 12, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = "#facc15";
+        context.fillRect(x - 2, y - 28, 4, 10);
       }
 
       const carY = cssHeight * 0.68;
@@ -1178,6 +1335,21 @@ if (
       }
       const tilt = (steeringVelocity / 180) * 0.12;
       const collisionResult = checkCollisions(carY, tilt);
+      if (
+        collisionResult.collisions.length > 0 &&
+        collisionCooldown <= 0 &&
+        gameState === "PLAYING"
+      ) {
+        spawnCrashParticles(carCenterX, carY);
+        popups.push({
+          x: carCenterX,
+          y: carY - 100,
+          text: "CRASH",
+          life: 1,
+        });
+        shake = 10;
+        collisionCooldown = 0.25;
+      }
 
       context.save();
       context.translate(carCenterX, carY);
@@ -1427,11 +1599,16 @@ if (
           cssHeight / 2 + 15,
         );
       }
+      drawEffects();
+      context.restore();
     };
 
     const loop = (currentTime) => {
       const deltaTime = Math.min((currentTime - previousTime) / 1000, 0.1);
       previousTime = currentTime;
+      collisionCooldown = Math.max(0, collisionCooldown - deltaTime);
+      shake = Math.max(0, shake - deltaTime * 28);
+      updateEffects(deltaTime);
       if (gameState === "PLAYING" && pauseState === "RUNNING") {
         elapsedTime += deltaTime;
         invulnerability = Math.max(0, invulnerability - deltaTime);
@@ -1489,7 +1666,7 @@ if (
       const carY = cssHeight * 0.68;
       if (gameState === "PLAYING" && pauseState === "RUNNING") {
         if (elapsedTime >= breathingUntil) {
-          updateTraffic(deltaTime, carY, currentLane);
+          updateTraffic(deltaTime, carY, currentLane, carCenterX);
           updateObstacles(deltaTime);
         }
         distanceMeters = Math.min(
