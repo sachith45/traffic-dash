@@ -288,10 +288,10 @@ if (
       truck: getAlphaMask(carSprites.truck),
     };
     const laneConfigs = [
-      { lane: 0, interval: 2.2, type: "taxi", speed: 62, nextSpawnAt: 2.2 },
-      { lane: 1, interval: 2.8, type: "van", speed: 55, nextSpawnAt: 2.8 },
-      { lane: 2, interval: 3.4, type: "sedan", speed: 72, nextSpawnAt: 3.4 },
-      { lane: 3, interval: 4.0, type: "truck", speed: 48, nextSpawnAt: 4.0 },
+      { lane: 0, interval: 5.5, type: "taxi", speed: 38, nextSpawnAt: 5.5 },
+      { lane: 1, interval: 6.5, type: "van", speed: 32, nextSpawnAt: 6.5 },
+      { lane: 2, interval: 7.5, type: "sedan", speed: 44, nextSpawnAt: 7.5 },
+      { lane: 3, interval: 8.5, type: "truck", speed: 28, nextSpawnAt: 8.5 },
     ];
     const traffic = [];
     const spawnY = -80;
@@ -658,7 +658,7 @@ if (
       }
       const collisionText = `HITBOX: ${debugMode ? "ON" : "OFF"} COLLISION: ${
         collisionResult.collisions.length > 0 ? "YES" : "NO"
-      } INVULN: ${invulnerability.toFixed(1)}s`;
+      } INVULN: ${invulnerability > 0 ? "ON" : "OFF"}`;
       collisionOutput.value = collisionText;
       collisionOutput.textContent = collisionText;
       if (
