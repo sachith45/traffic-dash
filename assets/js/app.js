@@ -143,6 +143,120 @@ if (
       carContext.stroke();
     }
 
+    const createVehicleSprite = (type) => {
+      const sprite = document.createElement("canvas");
+      sprite.width = 64;
+      sprite.height = 112;
+      const vehicleContext = sprite.getContext("2d");
+      if (!vehicleContext) {
+        return sprite;
+      }
+
+      const styles = {
+        taxi: { body: "#facc15", shade: "#eab308", stripe: "#111827", window: "#93c5fd" },
+        van: { body: "#16a34a", shade: "#22c55e", stripe: "#f97316", window: "#bae6fd" },
+        truck: { body: "#ea580c", shade: "#f97316", stripe: "#111827", window: "#7dd3fc" },
+      };
+      const style = styles[type];
+      const isTruck = type === "truck";
+      const isVan = type === "van";
+      const left = isTruck ? 9 : isVan ? 10 : 12;
+      const right = isTruck ? 55 : isVan ? 54 : 52;
+      const top = isTruck ? 2 : isVan ? 6 : 8;
+
+      vehicleContext.fillStyle = "rgba(0, 0, 0, 0.28)";
+      vehicleContext.beginPath();
+      vehicleContext.ellipse(32, 58, 25, 49, 0, 0, Math.PI * 2);
+      vehicleContext.fill();
+
+      vehicleContext.fillStyle = "#111827";
+      vehicleContext.fillRect(8, 22, 8, 20);
+      vehicleContext.fillRect(48, 22, 8, 20);
+      vehicleContext.fillRect(8, 70, 8, 20);
+      vehicleContext.fillRect(48, 70, 8, 20);
+
+      vehicleContext.fillStyle = style.body;
+      vehicleContext.beginPath();
+      vehicleContext.moveTo(left + 6, top);
+      vehicleContext.quadraticCurveTo(32, top - 5, right - 6, top);
+      vehicleContext.lineTo(right, isTruck ? 24 : 25);
+      vehicleContext.lineTo(right + 2, 87);
+      vehicleContext.quadraticCurveTo(right, 104, right - 10, 108);
+      vehicleContext.lineTo(left + 10, 108);
+      vehicleContext.quadraticCurveTo(left, 104, left - 2, 87);
+      vehicleContext.lineTo(left, isTruck ? 24 : 25);
+      vehicleContext.closePath();
+      vehicleContext.fill();
+
+      vehicleContext.fillStyle = style.shade;
+      vehicleContext.beginPath();
+      vehicleContext.moveTo(left + 7, top + 2);
+      vehicleContext.quadraticCurveTo(32, top - 3, right - 7, top + 2);
+      vehicleContext.lineTo(right - 3, 25);
+      vehicleContext.lineTo(left + 3, 25);
+      vehicleContext.closePath();
+      vehicleContext.fill();
+
+      vehicleContext.fillStyle = "#1f2937";
+      vehicleContext.fillRect(20, isTruck ? 29 : 31, 24, 19);
+      vehicleContext.fillStyle = style.window;
+      vehicleContext.fillRect(22, isTruck ? 32 : 34, 20, 13);
+      vehicleContext.fillStyle = "#1f2937";
+      vehicleContext.fillRect(17, 67, 30, 18);
+      vehicleContext.fillStyle = style.window;
+      vehicleContext.fillRect(20, 70, 24, 12);
+
+      vehicleContext.fillStyle = style.stripe;
+      if (type === "taxi") {
+        for (let y = 55; y <= 71; y += 8) {
+          vehicleContext.fillRect(13, y, 38, 4);
+        }
+      } else if (type === "van") {
+        vehicleContext.fillRect(12, 56, 40, 5);
+        vehicleContext.fillRect(12, 65, 40, 2);
+        vehicleContext.fillRect(12, 74, 40, 2);
+      } else {
+        vehicleContext.fillRect(11, 52, 42, 7);
+        vehicleContext.fillRect(11, 63, 42, 3);
+        vehicleContext.fillRect(11, 70, 42, 3);
+      }
+
+      vehicleContext.fillStyle = "#fef3c7";
+      vehicleContext.fillRect(15, 100, 10, 5);
+      vehicleContext.fillRect(39, 100, 10, 5);
+      vehicleContext.fillStyle = "#7f1d1d";
+      vehicleContext.fillRect(15, 10, 9, 5);
+      vehicleContext.fillRect(40, 10, 9, 5);
+      vehicleContext.fillStyle = "#fecaca";
+      vehicleContext.fillRect(17, 11, 5, 2);
+      vehicleContext.fillRect(42, 11, 5, 2);
+
+      vehicleContext.fillStyle = "#111827";
+      vehicleContext.fillRect(6, 40, 7, 10);
+      vehicleContext.fillRect(51, 40, 7, 10);
+
+      if (type === "taxi") {
+        vehicleContext.fillStyle = "#111827";
+        vehicleContext.fillRect(27, 5, 10, 5);
+        vehicleContext.fillStyle = "#ffffff";
+        vehicleContext.font = "bold 5px sans-serif";
+        vehicleContext.fillText("TAXI", 28, 9);
+      }
+      if (type === "truck") {
+        vehicleContext.fillStyle = "#fef3c7";
+        vehicleContext.fillRect(16, 91, 32, 2);
+        vehicleContext.fillRect(16, 96, 32, 2);
+      }
+      return sprite;
+    };
+
+    const carSprites = {
+      taxi: createVehicleSprite("taxi"),
+      sedan: carSprite,
+      van: createVehicleSprite("van"),
+      truck: createVehicleSprite("truck"),
+    };
+
     const resizeCanvas = () => {
       const bounds = canvas.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -267,8 +381,22 @@ if (
       context.save();
       context.translate(carCenterX, carY);
       context.rotate(tilt);
-      context.drawImage(carSprite, -32, -56, 64, 112);
+      context.drawImage(carSprites.sedan, -32, -56, 64, 112);
       context.restore();
+
+      const traffic = [
+        { sprite: carSprites.taxi, lane: 0.5, offset: 0, speedScale: 0.82 },
+        { sprite: carSprites.van, lane: 1.5, offset: 240, speedScale: 0.68 },
+        { sprite: carSprites.truck, lane: 3.5, offset: 430, speedScale: 0.55 },
+      ];
+      traffic.forEach((vehicle) => {
+        const trafficX = roadLeft + laneWidth * vehicle.lane;
+        const trafficY =
+          ((roadTravelPosition * vehicle.speedScale + vehicle.offset) %
+            carTravelDistance) -
+          80;
+        context.drawImage(vehicle.sprite, trafficX - 32, trafficY - 56, 64, 112);
+      });
     };
 
     const loop = (currentTime) => {
