@@ -21,6 +21,7 @@ if (
     let speed = 48;
     let roadTravelPosition = 0;
     let hasInitializedTravel = false;
+    let lanePointer = 0;
     const pressedKeys = new Set();
     const controlKeys = new Set([
       "ArrowLeft",
@@ -256,6 +257,57 @@ if (
       van: createVehicleSprite("van"),
       truck: createVehicleSprite("truck"),
     };
+    const laneConfigs = [
+      { lane: 0, interval: 2.2, type: "taxi", speed: 62, nextSpawnAt: 2.2 },
+      { lane: 1, interval: 2.8, type: "van", speed: 55, nextSpawnAt: 2.8 },
+      { lane: 2, interval: 3.4, type: "sedan", speed: 72, nextSpawnAt: 3.4 },
+      { lane: 3, interval: 4.0, type: "truck", speed: 48, nextSpawnAt: 4.0 },
+    ];
+    const traffic = [];
+    const spawnY = -80;
+    const minimumSpacing = 150;
+
+    const updateTraffic = (deltaTime) => {
+      for (let index = traffic.length - 1; index >= 0; index -= 1) {
+        traffic[index].y += traffic[index].speed * deltaTime;
+        if (traffic[index].y > cssHeight + 150) {
+          traffic.splice(index, 1);
+        }
+      }
+
+      let dueConfig = null;
+      for (let offset = 0; offset < laneConfigs.length; offset += 1) {
+        const index = (lanePointer + offset) % laneConfigs.length;
+        const config = laneConfigs[index];
+        if (elapsedTime >= config.nextSpawnAt) {
+          dueConfig = config;
+          lanePointer = (index + 1) % laneConfigs.length;
+          break;
+        }
+      }
+
+      if (!dueConfig) {
+        return;
+      }
+
+      const hasMinimumSpacing = traffic.some(
+        (vehicle) =>
+          vehicle.lane === dueConfig.lane &&
+          Math.abs(vehicle.y - spawnY) < minimumSpacing,
+      );
+      if (hasMinimumSpacing) {
+        dueConfig.nextSpawnAt = elapsedTime + 0.25;
+        return;
+      }
+
+      traffic.push({
+        sprite: carSprites[dueConfig.type],
+        lane: dueConfig.lane,
+        y: spawnY,
+        speed: dueConfig.speed,
+      });
+      dueConfig.nextSpawnAt = elapsedTime + dueConfig.interval;
+    };
 
     const resizeCanvas = () => {
       const bounds = canvas.getBoundingClientRect();
@@ -384,18 +436,15 @@ if (
       context.drawImage(carSprites.sedan, -32, -56, 64, 112);
       context.restore();
 
-      const traffic = [
-        { sprite: carSprites.taxi, lane: 0.5, offset: 0, speedScale: 0.82 },
-        { sprite: carSprites.van, lane: 1.5, offset: 240, speedScale: 0.68 },
-        { sprite: carSprites.truck, lane: 3.5, offset: 430, speedScale: 0.55 },
-      ];
       traffic.forEach((vehicle) => {
-        const trafficX = roadLeft + laneWidth * vehicle.lane;
-        const trafficY =
-          ((roadTravelPosition * vehicle.speedScale + vehicle.offset) %
-            carTravelDistance) -
-          80;
-        context.drawImage(vehicle.sprite, trafficX - 32, trafficY - 56, 64, 112);
+        const trafficX = roadLeft + laneWidth * (vehicle.lane + 0.5);
+        context.drawImage(
+          vehicle.sprite,
+          trafficX - 32,
+          vehicle.y - 56,
+          64,
+          112,
+        );
       });
     };
 
@@ -406,6 +455,7 @@ if (
       updateControls(deltaTime);
       carCenterX += steeringVelocity * deltaTime;
       roadTravelPosition += speed * deltaTime;
+      updateTraffic(deltaTime);
       fpsElapsed += deltaTime;
       fpsFrames += 1;
 
