@@ -574,7 +574,6 @@ if (
         steeringVelocity = 0;
       }
 
-      const carTravelDistance = cssHeight + 160;
       if (!hasInitializedTravel) {
         roadTravelPosition = cssHeight * 0.55;
         hasInitializedTravel = true;
