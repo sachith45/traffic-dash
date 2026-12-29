@@ -429,6 +429,41 @@ if (
     const spawnY = -80;
     const minimumSpacing = 150;
 
+    const chooseWeightedPattern = () => {
+      const random = Math.random();
+      if (random < 0.45) {
+        return "clusters";
+      }
+      if (random < 0.8) {
+        return "staggered";
+      }
+      return "zigzag";
+    };
+
+    const canSpawnInLane = (lane, spawnPosition = spawnY) => {
+      const trafficBlocked = traffic.some(
+        (vehicle) =>
+          vehicle.lane === lane &&
+          Math.abs(vehicle.y - spawnPosition) < minimumSpacing,
+      );
+      const obstacleBlocked = obstacles.some(
+        (obstacle) =>
+          obstacle.lane === lane &&
+          Math.abs(obstacle.y - spawnPosition) < minimumSpacing,
+      );
+      return !trafficBlocked && !obstacleBlocked;
+    };
+
+    const canLaneChange = (vehicle, targetLane) =>
+      targetLane >= 0 &&
+      targetLane < 4 &&
+      !traffic.some(
+        (other) =>
+          other !== vehicle &&
+          Math.abs(other.lane - targetLane) < 0.45 &&
+          Math.abs(other.y - vehicle.y) < 180,
+      );
+
     const updateObstacles = (deltaTime) => {
       for (let index = obstacles.length - 1; index >= 0; index -= 1) {
         const obstacle = obstacles[index];
@@ -590,7 +625,7 @@ if (
         return;
       }
       currentLevel = level;
-      levelPattern = levelPatterns[level - 1];
+      levelPattern = chooseWeightedPattern();
       levelTimeRemaining = levelTimes[level - 1];
       applyLevelConfig();
       resetLevel();
@@ -606,6 +641,21 @@ if (
         const vehicle = traffic[index];
         const previousY = vehicle.y;
         vehicle.y += vehicle.speed * deltaTime;
+        if (vehicle.laneChange && vehicle.targetLane !== null) {
+          if (vehicle.signalTimer < 0.8) {
+            vehicle.signalTimer += deltaTime;
+          } else if (canLaneChange(vehicle, vehicle.targetLane)) {
+            const laneDelta =
+              (vehicle.targetLane - vehicle.lane) *
+              Math.min(1, deltaTime * 2.4);
+            vehicle.lane += laneDelta;
+            if (Math.abs(vehicle.targetLane - vehicle.lane) < 0.04) {
+              vehicle.lane = vehicle.targetLane;
+              vehicle.laneChange = false;
+              vehicle.targetLane = null;
+            }
+          }
+        }
         if (
           !vehicle.passed &&
           vehicle.lane === currentLane &&
@@ -635,15 +685,22 @@ if (
         return;
       }
 
-      const hasMinimumSpacing = traffic.some(
-        (vehicle) =>
-          vehicle.lane === dueConfig.lane &&
-          Math.abs(vehicle.y - spawnY) < minimumSpacing,
-      );
-      if (hasMinimumSpacing) {
+      if (!canSpawnInLane(dueConfig.lane)) {
         dueConfig.nextSpawnAt = elapsedTime + 0.25;
         return;
       }
+
+      const laneChange = Math.random() < 0.22;
+      const laneDirection = Math.random() < 0.5 ? -1 : 1;
+      let targetLane = dueConfig.lane + laneDirection;
+      if (targetLane < 0 || targetLane > 3) {
+        targetLane = dueConfig.lane - laneDirection;
+      }
+      const laneChangePossible =
+        laneChange &&
+        targetLane >= 0 &&
+        targetLane < 4 &&
+        canSpawnInLane(targetLane);
 
       traffic.push({
         sprite: carSprites[dueConfig.type],
@@ -652,7 +709,11 @@ if (
         y: spawnY,
         speed: dueConfig.speed,
         passed: false,
+        laneChange: laneChangePossible,
+        targetLane: laneChangePossible ? targetLane : null,
+        signalTimer: 0,
       });
+      levelPattern = chooseWeightedPattern();
       if (levelPattern === "clusters") {
         const clusterOffset = traffic.length % 2 === 0 ? 120 : 190;
         traffic.push({
@@ -1088,6 +1149,28 @@ if (
           64,
           112,
         );
+        if (
+          vehicle.laneChange &&
+          vehicle.targetLane !== null &&
+          vehicle.signalTimer < 0.8 &&
+          Math.floor(elapsedTime * 8) % 2 === 0
+        ) {
+          context.fillStyle = "#facc15";
+          const signalDirection =
+            vehicle.targetLane > vehicle.lane ? 1 : -1;
+          context.fillRect(
+            trafficX + signalDirection * 25 - 3,
+            vehicle.y - 38,
+            6,
+            12,
+          );
+          context.fillRect(
+            trafficX + signalDirection * 25 - 3,
+            vehicle.y + 26,
+            6,
+            12,
+          );
+        }
       });
       obstacles.forEach((obstacle) => {
         const obstacleDistance =
