@@ -1,11 +1,13 @@
 const canvas = document.querySelector("#traffic-chart");
 const fpsOutput = document.querySelector("#fps-debug");
 const speedOutput = document.querySelector("#speed-debug");
+const collisionOutput = document.querySelector("#collision-debug");
 
 if (
   canvas instanceof HTMLCanvasElement &&
   fpsOutput instanceof HTMLOutputElement &&
-  speedOutput instanceof HTMLOutputElement
+  speedOutput instanceof HTMLOutputElement &&
+  collisionOutput instanceof HTMLOutputElement
 ) {
   const context = canvas.getContext("2d");
 
@@ -22,6 +24,7 @@ if (
     let roadTravelPosition = 0;
     let hasInitializedTravel = false;
     let lanePointer = 0;
+    let debugMode = false;
     const pressedKeys = new Set();
     const controlKeys = new Set([
       "ArrowLeft",
@@ -32,6 +35,7 @@ if (
       "KeyD",
       "KeyW",
       "KeyS",
+      "KeyH",
     ]);
 
     const carSprite = document.createElement("canvas");
@@ -257,6 +261,19 @@ if (
       van: createVehicleSprite("van"),
       truck: createVehicleSprite("truck"),
     };
+    const getAlphaMask = (sprite) => {
+      const spriteContext = sprite.getContext("2d");
+      if (!spriteContext) {
+        return null;
+      }
+      return spriteContext.getImageData(0, 0, sprite.width, sprite.height).data;
+    };
+    const alphaMasks = {
+      taxi: getAlphaMask(carSprites.taxi),
+      sedan: getAlphaMask(carSprites.sedan),
+      van: getAlphaMask(carSprites.van),
+      truck: getAlphaMask(carSprites.truck),
+    };
     const laneConfigs = [
       { lane: 0, interval: 2.2, type: "taxi", speed: 62, nextSpawnAt: 2.2 },
       { lane: 1, interval: 2.8, type: "van", speed: 55, nextSpawnAt: 2.8 },
@@ -302,6 +319,7 @@ if (
 
       traffic.push({
         sprite: carSprites[dueConfig.type],
+        type: dueConfig.type,
         lane: dueConfig.lane,
         y: spawnY,
         speed: dueConfig.speed,
@@ -343,6 +361,119 @@ if (
         speed += (48 - speed) * Math.min(1, 18 * deltaTime);
       }
       speed = Math.max(0, Math.min(120, speed));
+    };
+
+    const getRotatedBounds = (centerX, centerY, tilt) => {
+      const cos = Math.cos(tilt);
+      const sin = Math.sin(tilt);
+      const corners = [
+        [-32, -56],
+        [32, -56],
+        [32, 56],
+        [-32, 56],
+      ];
+      const points = corners.map(([x, y]) => ({
+        x: centerX + x * cos - y * sin,
+        y: centerY + x * sin + y * cos,
+      }));
+      return {
+        left: Math.min(...points.map((point) => point.x)),
+        right: Math.max(...points.map((point) => point.x)),
+        top: Math.min(...points.map((point) => point.y)),
+        bottom: Math.max(...points.map((point) => point.y)),
+      };
+    };
+
+    const boxesOverlap = (a, b) =>
+      a.left < b.right &&
+      a.right > b.left &&
+      a.top < b.bottom &&
+      a.bottom > b.top;
+
+    const alphaAt = (mask, x, y) => {
+      if (!mask || x < 0 || y < 0 || x >= 64 || y >= 112) {
+        return 0;
+      }
+      return mask[(y * 64 + x) * 4 + 3];
+    };
+
+    const pixelMaskOverlap = (
+      carBox,
+      trafficBox,
+      carCenterX,
+      carY,
+      tilt,
+      trafficX,
+      trafficY,
+      trafficMask,
+      collectPoints,
+    ) => {
+      const overlapPoints = [];
+      const left = Math.max(carBox.left, trafficBox.left);
+      const right = Math.min(carBox.right, trafficBox.right);
+      const top = Math.max(carBox.top, trafficBox.top);
+      const bottom = Math.min(carBox.bottom, trafficBox.bottom);
+      const cos = Math.cos(-tilt);
+      const sin = Math.sin(-tilt);
+
+      for (let y = Math.floor(top); y < bottom; y += 2) {
+        for (let x = Math.floor(left); x < right; x += 2) {
+          const dx = x - carCenterX;
+          const dy = y - carY;
+          const carLocalX = Math.floor(dx * cos - dy * sin + 32);
+          const carLocalY = Math.floor(dx * sin + dy * cos + 56);
+          const trafficLocalX = Math.floor(x - trafficX + 32);
+          const trafficLocalY = Math.floor(y - trafficY + 56);
+
+          if (
+            alphaAt(alphaMasks.sedan, carLocalX, carLocalY) >= 80 &&
+            alphaAt(trafficMask, trafficLocalX, trafficLocalY) >= 80
+          ) {
+            if (collectPoints) {
+              overlapPoints.push({ x, y });
+            }
+            return collectPoints ? overlapPoints : true;
+          }
+        }
+      }
+      return collectPoints ? overlapPoints : false;
+    };
+
+    const checkCollisions = (carY, tilt, roadLeft, laneWidth) => {
+      const carBox = getRotatedBounds(carCenterX, carY, tilt);
+      const collisions = [];
+      const overlapPoints = [];
+
+      traffic.forEach((vehicle) => {
+        const trafficX = roadLeft + laneWidth * (vehicle.lane + 0.5);
+        const trafficBox = {
+          left: trafficX - 32,
+          right: trafficX + 32,
+          top: vehicle.y - 56,
+          bottom: vehicle.y + 56,
+        };
+        if (!boxesOverlap(carBox, trafficBox)) {
+          return;
+        }
+        const points = pixelMaskOverlap(
+          carBox,
+          trafficBox,
+          carCenterX,
+          carY,
+          tilt,
+          trafficX,
+          vehicle.y,
+          alphaMasks[vehicle.type],
+          debugMode,
+        );
+        if (debugMode && points.length > 0) {
+          overlapPoints.push(...points);
+        }
+        if (debugMode ? points.length > 0 : points === true) {
+          collisions.push(vehicle);
+        }
+      });
+      return { carBox, collisions, overlapPoints };
     };
 
     const drawRoad = () => {
@@ -429,6 +560,12 @@ if (
       const carY =
         (roadTravelPosition % carTravelDistance) - 80;
       const tilt = (steeringVelocity / 180) * 0.12;
+      const collisionResult = checkCollisions(
+        carY,
+        tilt,
+        roadLeft,
+        laneWidth,
+      );
 
       context.save();
       context.translate(carCenterX, carY);
@@ -446,6 +583,31 @@ if (
           112,
         );
       });
+
+      if (debugMode) {
+        context.strokeStyle = "#facc15";
+        context.lineWidth = 2;
+        context.strokeRect(
+          collisionResult.carBox.left,
+          collisionResult.carBox.top,
+          collisionResult.carBox.right - collisionResult.carBox.left,
+          collisionResult.carBox.bottom - collisionResult.carBox.top,
+        );
+        traffic.forEach((vehicle) => {
+          const trafficX = roadLeft + laneWidth * (vehicle.lane + 0.5);
+          context.strokeStyle = "#ff3b30";
+          context.strokeRect(trafficX - 32, vehicle.y - 56, 64, 112);
+        });
+        context.fillStyle = "#22d3ee";
+        collisionResult.overlapPoints.forEach((point) => {
+          context.fillRect(point.x, point.y, 2, 2);
+        });
+      }
+      const collisionText = `HITBOX: ${debugMode ? "ON" : "OFF"} COLLISION: ${
+        collisionResult.collisions.length > 0 ? "YES" : "NO"
+      }`;
+      collisionOutput.value = collisionText;
+      collisionOutput.textContent = collisionText;
     };
 
     const loop = (currentTime) => {
@@ -479,6 +641,10 @@ if (
       if (controlKeys.has(event.code)) {
         event.preventDefault();
         pressedKeys.add(event.code);
+      }
+      if (event.code === "KeyH" && !event.repeat) {
+        event.preventDefault();
+        debugMode = !debugMode;
       }
     });
     window.addEventListener("keyup", (event) => {
