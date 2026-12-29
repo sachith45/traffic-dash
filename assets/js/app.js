@@ -412,13 +412,12 @@ if (
       { lane: 2, interval: 5.0, type: "sedan", speed: 58, nextSpawnAt: 5.0 },
       { lane: 3, interval: 5.6, type: "truck", speed: 42, nextSpawnAt: 5.6 },
     ];
-    const levelPatterns = ["clusters", "staggered", "zigzag", "clusters"];
-    const levelTimes = [45, 42, 39, 36];
+    const levelTimes = [45, 42, 39, 60];
     const levelConfigs = [
       { intervalScale: 1, speedScale: 1, finishDistance: 1000 },
       { intervalScale: 0.85, speedScale: 1.1, finishDistance: 1200 },
       { intervalScale: 0.72, speedScale: 1.2, finishDistance: 1400 },
-      { intervalScale: 0.62, speedScale: 1.35, finishDistance: 1600 },
+      { intervalScale: 0.5, speedScale: 1.55, finishDistance: 2200 },
     ];
     const baseIntervals = [3.8, 4.4, 5.0, 5.6];
     const baseSpeeds = [52, 46, 58, 42];
@@ -476,7 +475,10 @@ if (
         return;
       }
       const obstacleTypes = ["barrier", "cone", "drifting"];
-      const type = obstacleTypes[obstaclePointer % obstacleTypes.length];
+      const type =
+        currentLevel === 4
+          ? "barrier"
+          : obstacleTypes[obstaclePointer % obstacleTypes.length];
       const lane = obstaclePointer % 4;
       obstaclePointer += 1;
       obstacles.push({
@@ -487,7 +489,7 @@ if (
         speed: type === "barrier" ? 46 : 42,
         driftStart: elapsedTime,
       });
-      obstacleNextAt = elapsedTime + 11;
+      obstacleNextAt = elapsedTime + (currentLevel === 4 ? 7.5 : 11);
     };
     let finishLineDistance = 1000;
 
@@ -763,14 +765,23 @@ if (
       const width = roadWidthAt(distance);
       const minCenter = width / 2 + 20;
       const maxCenter = cssWidth - width / 2 - 20;
+      const shiftScale = currentLevel === 4 ? 0.18 : 0.12;
+      const secondShiftScale = currentLevel === 4 ? 0.07 : 0.04;
       const target =
         cssWidth / 2 +
-        Math.sin(distance * 0.0021) * cssWidth * 0.12 +
-        Math.sin(distance * 0.0007 + 1.2) * cssWidth * 0.04;
+        Math.sin(distance * 0.0021) * cssWidth * shiftScale +
+        Math.sin(distance * 0.0007 + 1.2) * cssWidth * secondShiftScale;
       return Math.max(minCenter, Math.min(maxCenter, target));
     };
 
     const roadWidthAt = (distance) => {
+      if (currentLevel === 4) {
+        const target = 292.5 + Math.sin(distance * 0.0017 + 0.8) * 22.5;
+        const availableWidth = Math.max(180, cssWidth - 40);
+        const minimumWidth = Math.min(270, availableWidth);
+        const maximumWidth = Math.min(315, availableWidth);
+        return Math.max(minimumWidth, Math.min(maximumWidth, target));
+      }
       const target = 315 + Math.sin(distance * 0.0013 + 0.8) * 45;
       const availableWidth = Math.max(180, cssWidth - 40);
       const minimumWidth = Math.min(270, availableWidth);
