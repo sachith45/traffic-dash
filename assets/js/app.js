@@ -32,9 +32,11 @@ if (
     let lanePointer = 0;
     let debugMode = false;
     let invulnerability = 0;
+    let hasUsedInvulnerability = false;
     let distanceMeters = 0;
     let lastMeterFloor = 0;
     let score = 0;
+    let gameState = "PLAYING";
     const pressedKeys = new Set();
     const controlKeys = new Set([
       "ArrowLeft",
@@ -46,6 +48,7 @@ if (
       "KeyW",
       "KeyS",
       "KeyH",
+      "KeyR",
     ]);
 
     const carSprite = document.createElement("canvas");
@@ -293,6 +296,30 @@ if (
     const traffic = [];
     const spawnY = -80;
     const minimumSpacing = 150;
+    const finishLineDistance = 1000;
+
+    const resetLevel = () => {
+      elapsedTime = 0;
+      previousTime = performance.now();
+      carCenterX = 0;
+      steeringVelocity = 0;
+      speed = 48;
+      roadTravelPosition = 0;
+      hasInitializedTravel = false;
+      lanePointer = 0;
+      invulnerability = 0;
+      hasUsedInvulnerability = false;
+      distanceMeters = 0;
+      lastMeterFloor = 0;
+      score = 0;
+      gameState = "PLAYING";
+      traffic.length = 0;
+      pressedKeys.clear();
+      laneConfigs.forEach((config) => {
+        config.nextSpawnAt = config.interval;
+      });
+      distanceProgress.value = 0;
+    };
 
     const updateTraffic = (deltaTime, carY, currentLane) => {
       for (let index = traffic.length - 1; index >= 0; index -= 1) {
@@ -634,8 +661,59 @@ if (
       } INVULN: ${invulnerability.toFixed(1)}s`;
       collisionOutput.value = collisionText;
       collisionOutput.textContent = collisionText;
-      if (collisionResult.collisions.length > 0 && invulnerability <= 0) {
-        invulnerability = 1.5;
+      if (
+        collisionResult.collisions.length > 0 &&
+        invulnerability <= 0 &&
+        gameState === "PLAYING"
+      ) {
+        if (!hasUsedInvulnerability) {
+          hasUsedInvulnerability = true;
+          invulnerability = 1.5;
+        } else {
+          gameState = "GAME_OVER";
+        }
+      }
+
+      const finishProgress = Math.min(1, distanceMeters / finishLineDistance);
+      const finishLineY =
+        cssHeight + 100 - finishProgress * (cssHeight + 100 - carY);
+      context.fillStyle = "#ffffff";
+      context.fillRect(roadLeft, finishLineY - 5, roadWidth, 10);
+      const checkerSize = 14;
+      for (let x = roadLeft; x < roadRight; x += checkerSize) {
+        for (let row = 0; row < 2; row += 1) {
+          const checkerIndex = Math.floor((x - roadLeft) / checkerSize);
+          context.fillStyle =
+            (checkerIndex + row) % 2 === 0 ? "#111827" : "#ffffff";
+          context.fillRect(
+            x,
+            finishLineY - 5 + row * checkerSize / 2,
+            checkerSize,
+            checkerSize / 2,
+          );
+        }
+      }
+
+      if (gameState !== "PLAYING") {
+        context.fillStyle = "rgba(17, 24, 39, 0.88)";
+        context.fillRect(0, 0, cssWidth, cssHeight);
+        context.fillStyle = "#ffffff";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.font = "700 32px sans-serif";
+        context.fillText(
+          gameState === "GAME_OVER" ? "GAME OVER" : "LEVEL COMPLETE",
+          cssWidth / 2,
+          cssHeight / 2 - 30,
+        );
+        context.font = "600 15px sans-serif";
+        context.fillText(
+          gameState === "GAME_OVER"
+            ? "Press Enter or R to reset"
+            : `Score: ${score} · Press Enter or R to reset`,
+          cssWidth / 2,
+          cssHeight / 2 + 15,
+        );
       }
     };
 
@@ -644,9 +722,11 @@ if (
       previousTime = currentTime;
       elapsedTime += deltaTime;
       invulnerability = Math.max(0, invulnerability - deltaTime);
-      updateControls(deltaTime);
-      carCenterX += steeringVelocity * deltaTime;
-      roadTravelPosition += speed * deltaTime;
+      if (gameState === "PLAYING") {
+        updateControls(deltaTime);
+        carCenterX += steeringVelocity * deltaTime;
+        roadTravelPosition += speed * deltaTime;
+      }
       const roadWidth = Math.min(cssWidth * 0.62, 520);
       const roadLeft = (cssWidth - roadWidth) / 2;
       const laneWidth = roadWidth / 4;
@@ -655,8 +735,13 @@ if (
         Math.min(3, Math.floor((carCenterX - roadLeft) / laneWidth)),
       );
       const carY = cssHeight * 0.68;
-      updateTraffic(deltaTime, carY, currentLane);
-      distanceMeters += speed * deltaTime * 0.1;
+      if (gameState === "PLAYING") {
+        updateTraffic(deltaTime, carY, currentLane);
+        distanceMeters = Math.min(
+          finishLineDistance,
+          distanceMeters + speed * deltaTime * 0.1,
+        );
+      }
       const wholeMeters = Math.floor(distanceMeters);
       if (wholeMeters > lastMeterFloor) {
         score += wholeMeters - lastMeterFloor;
@@ -682,7 +767,10 @@ if (
       const distanceText = `DISTANCE: ${Math.floor(distanceMeters)}m`;
       distanceOutput.value = distanceText;
       distanceOutput.textContent = distanceText;
-      distanceProgress.value = distanceMeters % 1000;
+      distanceProgress.value = Math.min(finishLineDistance, distanceMeters);
+      if (distanceMeters >= finishLineDistance && gameState === "PLAYING") {
+        gameState = "LEVEL_COMPLETE";
+      }
       drawRoad();
       requestAnimationFrame(loop);
     };
@@ -697,6 +785,14 @@ if (
         event.preventDefault();
         debugMode = !debugMode;
       }
+      if (
+        (event.code === "Enter" || event.code === "KeyR") &&
+        gameState !== "PLAYING" &&
+        !event.repeat
+      ) {
+        event.preventDefault();
+        resetLevel();
+      }
     });
     window.addEventListener("keyup", (event) => {
       if (controlKeys.has(event.code)) {
@@ -705,6 +801,11 @@ if (
       }
     });
     window.addEventListener("blur", () => pressedKeys.clear());
+    canvas.addEventListener("click", () => {
+      if (gameState !== "PLAYING") {
+        resetLevel();
+      }
+    });
     resizeObserver.observe(canvas);
     resizeCanvas();
     requestAnimationFrame(loop);
