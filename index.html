@@ -66,8 +66,9 @@
                 </div>
                 <span class="status">Live</span>
               </div>
-              <div class="chart-placeholder" aria-label="Traffic chart placeholder">
-                Chart area
+              <div class="chart-canvas-wrap">
+                <canvas id="traffic-chart" aria-label="Animated traffic trend chart"></canvas>
+                <output class="fps-debug" id="fps-debug" aria-live="off">FPS: --</output>
               </div>
             </article>
 
