@@ -384,6 +384,29 @@ h2 {
   font-size: 0.75rem;
 }
 
+.level-card .level-best {
+  color: #facc15;
+}
+
+.reset-progress {
+  margin-top: 1rem;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.reset-progress:hover,
+.reset-progress:focus-visible {
+  border-color: #facc15;
+  color: #ffffff;
+  outline: none;
+}
+
 .menu-controls {
   margin: 1rem 0 0;
   color: #cbd5e1;

@@ -8,6 +8,7 @@ const distanceOutput = document.querySelector("#distance-debug");
 const distanceProgress = document.querySelector("#distance-progress");
 const mainMenu = document.querySelector("#main-menu");
 const levelCards = Array.from(document.querySelectorAll(".level-card"));
+const resetProgressButton = document.querySelector("#reset-progress");
 const pauseMenu = document.querySelector("#pause-menu");
 const pauseButtons = Array.from(
   document.querySelectorAll("[data-pause-action]"),
@@ -24,6 +25,7 @@ if (
   distanceProgress instanceof HTMLProgressElement &&
   mainMenu instanceof HTMLElement &&
   levelCards.length === 4 &&
+  resetProgressButton instanceof HTMLButtonElement &&
   pauseMenu instanceof HTMLElement &&
   pauseButtons.length === 3
 ) {
@@ -56,6 +58,7 @@ if (
     let currentLevel = 1;
     let selectedLevel = 1;
     let unlockedLevel = 1;
+    let bestScores = [0, 0, 0, 0];
     try {
       const storedUnlockedLevel = Number(
         window.localStorage.getItem("trafficDashUnlockedLevel"),
@@ -66,6 +69,18 @@ if (
         storedUnlockedLevel <= 4
       ) {
         unlockedLevel = storedUnlockedLevel;
+      }
+      const storedBestScores = JSON.parse(
+        window.localStorage.getItem("trafficDashBestScores") || "[0,0,0,0]",
+      );
+      if (
+        Array.isArray(storedBestScores) &&
+        storedBestScores.length === 4 &&
+        storedBestScores.every(
+          (value) => Number.isFinite(value) && value >= 0,
+        )
+      ) {
+        bestScores = storedBestScores.map((value) => Math.floor(value));
       }
     } catch (error) {
       console.warn("Unable to read saved level unlocks.", error);
@@ -355,9 +370,13 @@ if (
           "aria-label",
           `Level ${level}, ${unlocked ? "unlocked" : "locked"}`,
         );
-        const status = card.querySelector("small");
+        const status = card.querySelector(".level-status");
         if (status) {
           status.textContent = unlocked ? "Unlocked" : "Locked";
+        }
+        const best = card.querySelector(".level-best");
+        if (best) {
+          best.textContent = `Best: ${bestScores[index]}`;
         }
       });
     };
@@ -372,6 +391,36 @@ if (
       } catch (error) {
         console.warn("Unable to save level unlocks.", error);
       }
+    };
+
+    const saveBestScore = () => {
+      if (score <= bestScores[currentLevel - 1]) {
+        return;
+      }
+      bestScores[currentLevel - 1] = score;
+      try {
+        window.localStorage.setItem(
+          "trafficDashBestScores",
+          JSON.stringify(bestScores),
+        );
+      } catch (error) {
+        console.warn("Unable to save best scores.", error);
+      }
+      updateLevelCards();
+    };
+
+    const resetSavedProgress = () => {
+      try {
+        window.localStorage.removeItem("trafficDashUnlockedLevel");
+        window.localStorage.removeItem("trafficDashBestScores");
+      } catch (error) {
+        console.warn("Unable to reset saved progress.", error);
+      }
+      unlockedLevel = 1;
+      bestScores = [0, 0, 0, 0];
+      selectedLevel = 1;
+      updateLevelCards();
+      levelCards[0].focus();
     };
 
     const showMenu = () => {
@@ -1057,6 +1106,7 @@ if (
         gameState = "LEVEL_COMPLETE";
         unlockedLevel = Math.max(unlockedLevel, Math.min(4, currentLevel + 1));
         saveUnlockedLevel();
+        saveBestScore();
         updateLevelCards();
       }
       drawRoad();
@@ -1164,6 +1214,7 @@ if (
       button.addEventListener("focus", () => {
         selectedPauseAction = index;
       });
+      resetProgressButton.addEventListener("click", resetSavedProgress);
       button.addEventListener("click", () => {
         const action = button.dataset.pauseAction;
         if (action === "resume") {
