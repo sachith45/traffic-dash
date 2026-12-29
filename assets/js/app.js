@@ -54,9 +54,13 @@ if (
     let distanceMeters = 0;
     let lastMeterFloor = 0;
     let score = 0;
+    let totalScore = 0;
+    let levelScores = [0, 0, 0, 0];
     let gameState = "MENU";
     let levelTimeRemaining = 45;
     let levelPattern = "clusters";
+    let level3Ramp = 0;
+    let breathingUntil = 0;
     let pauseState = "RUNNING";
     let selectedPauseAction = 0;
     let currentLevel = 1;
@@ -428,10 +432,10 @@ if (
     ];
     const levelTimes = [45, 42, 39, 60];
     const levelConfigs = [
-      { intervalScale: 1, speedScale: 1, finishDistance: 1000 },
-      { intervalScale: 0.85, speedScale: 1.1, finishDistance: 1200 },
-      { intervalScale: 0.72, speedScale: 1.2, finishDistance: 1400 },
-      { intervalScale: 0.5, speedScale: 1.55, finishDistance: 2200 },
+      { intervalScale: 0.78, speedScale: 1.08, finishDistance: 1000 },
+      { intervalScale: 0.68, speedScale: 1.18, finishDistance: 1200 },
+      { intervalScale: 0.58, speedScale: 1.32, finishDistance: 1400 },
+      { intervalScale: 0.46, speedScale: 1.62, finishDistance: 2200 },
     ];
     const baseIntervals = [3.8, 4.4, 5.0, 5.6];
     const baseSpeeds = [52, 46, 58, 42];
@@ -503,7 +507,9 @@ if (
         speed: type === "barrier" ? 46 : type === "rolling" ? 58 : 42,
         driftStart: elapsedTime,
       });
-      obstacleNextAt = elapsedTime + (currentLevel === 4 ? 7.5 : 11);
+      obstacleNextAt =
+        elapsedTime +
+        (currentLevel === 4 ? 5.5 : currentLevel === 3 ? 7 : 8.5);
     };
     let finishLineDistance = 1000;
 
@@ -646,6 +652,8 @@ if (
       applyLevelConfig();
       resetLevel();
       levelTimeRemaining = levelTimes[currentLevel - 1];
+      level3Ramp = 0;
+      breathingUntil = 0;
       gameState = "PLAYING";
       mainMenu.classList.add("hidden");
       mainMenu.setAttribute("aria-hidden", "true");
@@ -794,18 +802,25 @@ if (
       const width = roadWidthAt(distance);
       const minCenter = width / 2 + 20;
       const maxCenter = cssWidth - width / 2 - 20;
-      const shiftScale = currentLevel === 4 ? 0.18 : 0.12;
-      const secondShiftScale = currentLevel === 4 ? 0.07 : 0.04;
+      const shiftScale =
+        currentLevel === 4 ? 0.24 : currentLevel === 3 ? 0.18 : 0.12;
+      const secondShiftScale =
+        currentLevel === 4 ? 0.09 : currentLevel === 3 ? 0.07 : 0.04;
+      const shiftFrequency =
+        currentLevel === 4 ? 0.0032 : currentLevel === 3 ? 0.0027 : 0.0021;
       const target =
         cssWidth / 2 +
-        Math.sin(distance * 0.0021) * cssWidth * shiftScale +
-        Math.sin(distance * 0.0007 + 1.2) * cssWidth * secondShiftScale;
+        Math.sin(distance * shiftFrequency) * cssWidth * shiftScale +
+        Math.sin(distance * shiftFrequency * 0.34 + 1.2) *
+          cssWidth *
+          secondShiftScale;
       return Math.max(minCenter, Math.min(maxCenter, target));
     };
 
     const roadWidthAt = (distance) => {
       if (currentLevel === 4) {
-        const target = 292.5 + Math.sin(distance * 0.0017 + 0.8) * 22.5;
+        const target =
+          292.5 + Math.sin(distance * 0.0026 + 0.8) * 22.5;
         const availableWidth = Math.max(180, cssWidth - 40);
         const minimumWidth = Math.min(270, availableWidth);
         const maximumWidth = Math.min(315, availableWidth);
@@ -1393,7 +1408,11 @@ if (
         context.textBaseline = "middle";
         context.font = "700 32px sans-serif";
         context.fillText(
-          gameState === "GAME_OVER" ? "GAME OVER" : "LEVEL COMPLETE",
+          gameState === "GAME_OVER"
+            ? "GAME OVER"
+            : gameState === "FINAL_VICTORY"
+              ? "FINAL VICTORY"
+              : "LEVEL COMPLETE",
           cssWidth / 2,
           cssHeight / 2 - 30,
         );
@@ -1401,7 +1420,9 @@ if (
         context.fillText(
           gameState === "GAME_OVER"
             ? "Enter/R reset · M/Esc menu"
-            : `Score: ${score} · Enter next · R replay · M/Esc menu`,
+            : gameState === "FINAL_VICTORY"
+              ? `Total score: ${totalScore} · R replay · M/Esc menu`
+              : `Score: ${score} · Enter next · R replay · M/Esc menu`,
           cssWidth / 2,
           cssHeight / 2 + 15,
         );
@@ -1414,6 +1435,25 @@ if (
       if (gameState === "PLAYING" && pauseState === "RUNNING") {
         elapsedTime += deltaTime;
         invulnerability = Math.max(0, invulnerability - deltaTime);
+        if (currentLevel === 3 && level3Ramp === 0 && elapsedTime >= 12) {
+          level3Ramp = 1;
+          breathingUntil = elapsedTime + 5;
+          laneConfigs.forEach((config) => {
+            config.interval *= 0.85;
+            config.speed *= 1.12;
+          });
+        } else if (
+          currentLevel === 3 &&
+          level3Ramp === 1 &&
+          elapsedTime >= 27
+        ) {
+          level3Ramp = 2;
+          breathingUntil = elapsedTime + 5;
+          laneConfigs.forEach((config) => {
+            config.interval *= 0.72;
+            config.speed *= 1.25;
+          });
+        }
         levelTimeRemaining = Math.max(0, levelTimeRemaining - deltaTime);
         updateControls(deltaTime);
         carCenterX += steeringVelocity * deltaTime;
@@ -1448,8 +1488,10 @@ if (
       }
       const carY = cssHeight * 0.68;
       if (gameState === "PLAYING" && pauseState === "RUNNING") {
-        updateTraffic(deltaTime, carY, currentLane);
-        updateObstacles(deltaTime);
+        if (elapsedTime >= breathingUntil) {
+          updateTraffic(deltaTime, carY, currentLane);
+          updateObstacles(deltaTime);
+        }
         distanceMeters = Math.min(
           finishLineDistance,
           distanceMeters + speed * deltaTime * 0.1,
@@ -1506,7 +1548,10 @@ if (
         gameState === "PLAYING" &&
         pauseState === "RUNNING"
       ) {
-        gameState = "LEVEL_COMPLETE";
+        levelScores[currentLevel - 1] = score;
+        totalScore = levelScores.reduce((sum, value) => sum + value, 0);
+        gameState =
+          currentLevel === 4 ? "FINAL_VICTORY" : "LEVEL_COMPLETE";
         unlockedLevel = Math.max(unlockedLevel, Math.min(4, currentLevel + 1));
         saveUnlockedLevel();
         saveBestScore();
@@ -1594,7 +1639,9 @@ if (
       }
       if (event.code === "Enter" && gameState !== "PLAYING" && !event.repeat) {
         event.preventDefault();
-        if (gameState === "LEVEL_COMPLETE" && currentLevel < 4) {
+        if (gameState === "FINAL_VICTORY") {
+          showMenu();
+        } else if (gameState === "LEVEL_COMPLETE" && currentLevel < 4) {
           startLevel(currentLevel + 1);
         } else {
           resetLevel();
