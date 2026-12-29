@@ -80,7 +80,7 @@ if (canvas instanceof HTMLCanvasElement && fpsOutput instanceof HTMLOutputElemen
 
       carContext.fillStyle = "#93c5fd";
       carContext.beginPath();
-      carContext.move(20, 70);
+      carContext.moveTo(20, 70);
       carContext.lineTo(44, 70);
       carContext.lineTo(42, 82);
       carContext.lineTo(22, 82);
